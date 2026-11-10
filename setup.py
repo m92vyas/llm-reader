@@ -2,7 +2,7 @@ from setuptools import setup,find_packages
 
 setup(
     name               = 'llm-reader'
-    , version          = '1'
+    , version          = '1.1.0'
     , license          = 'MIT License'
     , author           = "Maharishi Vyas"
     , author_email     = 'maharishi92vyas@gmail.com'
@@ -14,7 +14,8 @@ setup(
                             'pytest-playwright',
                             'beautifulsoup4',
                             'inscriptis',
-                            'minify_html'
+                            'minify_html',
+                            'pyyaml'
                          ]
     , include_package_data=True
 )
