@@ -3,7 +3,7 @@
 from bs4 import BeautifulSoup
 import re
 from urllib.parse import urljoin
-from typing import Optional, Union, Dict, Any, List
+from typing import Optional, Union, Dict, Any, List, Tuple
 from url_to_llm_text.config import ScraperConfig, load_config
 
 try:
@@ -55,6 +55,47 @@ def extract_best_image_url(image_tag) -> Optional[str]:
     return src if src else None
 
 
+async def get_processed_text_and_links(
+    page_source: str,
+    base_url: str,
+    html_parser: Optional[str] = None,
+    keep_images: Optional[bool] = None,
+    remove_svg_image: Optional[bool] = None,
+    remove_gif_image: Optional[bool] = None,
+    remove_image_types: Optional[List[str]] = None,
+    keep_webpage_links: Optional[bool] = None,
+    remove_script_tag: Optional[bool] = None,
+    remove_style_tag: Optional[bool] = None,
+    remove_tags: Optional[List[str]] = None,
+    extract: Optional[bool] = None,
+    remove_header_footer: Optional[bool] = None,
+    max_characters: Optional[int] = None,
+    config: Optional[Union[ScraperConfig, Dict[str, Any], str]] = None
+) -> Tuple[str, List[str]]:
+    """
+    Process HTML text into clean LLM-friendly input and also return all discovered
+    absolute hyperlinks (before tag replacement/removal).
+    """
+    return await _process_html(
+        page_source=page_source,
+        base_url=base_url,
+        html_parser=html_parser,
+        keep_images=keep_images,
+        remove_svg_image=remove_svg_image,
+        remove_gif_image=remove_gif_image,
+        remove_image_types=remove_image_types,
+        keep_webpage_links=keep_webpage_links,
+        remove_script_tag=remove_script_tag,
+        remove_style_tag=remove_style_tag,
+        remove_tags=remove_tags,
+        extract=extract,
+        remove_header_footer=remove_header_footer,
+        max_characters=max_characters,
+        config=config,
+        collect_links=True,
+    )
+
+
 async def get_processed_text(
     page_source: str,
     base_url: str,
@@ -96,6 +137,46 @@ async def get_processed_text(
     Returns:
         str: LLM-ready processed web page text.
     """
+    text, _ = await _process_html(
+        page_source=page_source,
+        base_url=base_url,
+        html_parser=html_parser,
+        keep_images=keep_images,
+        remove_svg_image=remove_svg_image,
+        remove_gif_image=remove_gif_image,
+        remove_image_types=remove_image_types,
+        keep_webpage_links=keep_webpage_links,
+        remove_script_tag=remove_script_tag,
+        remove_style_tag=remove_style_tag,
+        remove_tags=remove_tags,
+        extract=extract,
+        remove_header_footer=remove_header_footer,
+        max_characters=max_characters,
+        config=config,
+        collect_links=False,
+    )
+    return text
+
+
+async def _process_html(
+    page_source: str,
+    base_url: str,
+    html_parser: Optional[str] = None,
+    keep_images: Optional[bool] = None,
+    remove_svg_image: Optional[bool] = None,
+    remove_gif_image: Optional[bool] = None,
+    remove_image_types: Optional[List[str]] = None,
+    keep_webpage_links: Optional[bool] = None,
+    remove_script_tag: Optional[bool] = None,
+    remove_style_tag: Optional[bool] = None,
+    remove_tags: Optional[List[str]] = None,
+    extract: Optional[bool] = None,
+    remove_header_footer: Optional[bool] = None,
+    max_characters: Optional[int] = None,
+    config: Optional[Union[ScraperConfig, Dict[str, Any], str]] = None,
+    collect_links: bool = False,
+) -> Tuple[str, List[str]]:
+    discovered_links: List[str] = []
     try:
         cfg = load_config(config)
 
@@ -171,11 +252,13 @@ async def get_processed_text(
         # ---------- Process website links -----------
         for link in soup.find_all("a", href=True):
             try:
+                full_link = urljoin(base_url, link["href"])
+                if collect_links:
+                    discovered_links.append(full_link)
                 if not _keep_links:
                     link.replace_with("")
                 else:
                     link_text = link.text.strip()
-                    full_link = urljoin(base_url, link["href"])
                     if link_text:
                         link.replace_with(f"{link_text}: {full_link} ")
                     else:
@@ -287,8 +370,8 @@ async def get_processed_text(
         if _max_chars is not None and _max_chars > 0:
             text = text[:_max_chars]
 
-        return text
+        return text, discovered_links
 
     except Exception as e:
         print("Error while getting processed text: ", e)
-        return ""
+        return "", discovered_links

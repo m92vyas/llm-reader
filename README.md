@@ -180,25 +180,37 @@ https://github.com/m92vyas/llm-reader/wiki/Documentation
 ---
 
 ### This open-source repository is sponsored by:
-![Proxy-Seller](proxy-seller.png)
-Proxy-Seller gives you reliable proxy infrastructure for any workflow: private residential, mobile (4G/5G/LTE), ISP, and datacenter IPv4/IPv6 proxies, all with HTTP(S) and SOCKS5 support. Tap into 47M+ residential IPs across 220+ locations, target exactly the country, city, or ISP you need, and count on 99.7% uptime backed by 24/7 support.
 
-Get 15% off with promo code LLMREADER.
-
-Visit [Proxy-Seller](https://proxy-seller.com/?partner=E031794D853648C8)
+<table>
+  <tr>
+    <td width="20%" align="center" valign="middle">
+      <a href="https://proxy-seller.com/?partner=E031794D853648C8">
+        <img src="proxy-seller.png" alt="Proxy-Seller" width="120">
+      </a>
+    </td>
+    <td width="80%" valign="middle">
+      <strong>Proxy-Seller</strong>
+      <p>
+        Proxy-Seller gives you reliable proxy infrastructure for any workflow: private residential, mobile (4G/5G/LTE), ISP, and datacenter IPv4/IPv6 proxies, all with HTTP(S) and SOCKS5 support. Tap into 47M+ residential IPs across 220+ locations, target exactly the country, city, or ISP you need, and count on 99.7% uptime backed by 24/7 support.
+      </p>
+      <p><strong>Get 15% off with promo code LLMREADER.</strong></p>
+      <a href="https://proxy-seller.com/?partner=E031794D853648C8">Visit Proxy-Seller</a>
+    </td>
+  </tr>
+</table>
 
 ---
 
 ### To Scrape and Crawl without getting Blocked:
 
 **Built-in Proxy Support**:
-You can route requests directly through any residential, mobile, ISP, or datacenter proxy (for example, with [Proxy-Seller](https://proxy-seller.com/?partner=E031794D853648C8)). `llm-reader` provides 3 flexible ways to configure proxies and browser settings:
+You can route requests directly through any residential, mobile, ISP, or datacenter proxy. `llm-reader` provides 3 flexible ways to configure proxies and browser settings:
 
 #### 1. Pass Directly in Code (URL String or Dict):
 ```python
 from url_to_llm_text import url_to_llm_text, get_page_source
 
-# Option A: Standard proxy URL string (e.g. from Proxy-Seller)
+# Option A: Standard proxy URL string
 # Format: http://login:password@ip:port_http (or socks5://login:password@ip:port_socks)
 proxy_url = "http://login:password@11.55.11.0:49353" # update host and port.
 text = await url_to_llm_text("https://example.com", proxy=proxy_url)
@@ -219,7 +231,7 @@ export LLM_READER_PROXY="http://login:password@11.55.11.0:49353" # update host a
 ```
 
 #### 3. Using a Configuration File (`llm_reader.yaml` or `llm_reader.json`):
-Copy `llm_reader.example.yaml` to `llm_reader.yaml` in your project root. Configure your proxy (e.g., using your Proxy-Seller credentials), browser stealth, and bandwidth savers:
+Copy `llm_reader.example.yaml` to `llm_reader.yaml` in your project root. Configure your proxy, browser stealth, and bandwidth savers:
 ```yaml
 proxy:
   server: "http://11.55.11.0:49353" # update host and port
@@ -244,6 +256,13 @@ content:
 - You can use [this guide](Cheaper_Alternative.md) to get an pay as you go option compared to subscription based solutions like Firecrawl.
 
 - You can save in your subscription cost and also in downstream LLM usage cost.
+
+---
+
+### Website Crawling:
+`llm-reader` also supports full website crawling via `crawl_url` with BFS depth/limit controls, keyword & regex URL filtering, shared-browser concurrency, retries, proxy support, and failed-URL reporting.
+
+See the full [Crawling Guide & Parameter Reference](CRAWLING.md) for usage examples and all available options.
 
 ---
 

@@ -110,19 +110,33 @@ class ScraperConfig:
     # Context window truncation (default None / 0: no truncation)
     max_characters: Optional[int] = None
 
+    # Crawling Configuration
+    max_depth: int = 2
+    crawl_limit: int = 100
+    same_domain_only: bool = True
+    include_subdomains: bool = False
+    include_keywords: List[str] = field(default_factory=list)
+    exclude_keywords: List[str] = field(default_factory=list)
+    include_paths: List[str] = field(default_factory=list)
+    exclude_paths: List[str] = field(default_factory=list)
+    max_concurrency: int = 5
+    max_retries: int = 2
+    retry_backoff: float = 1.0
+    request_delay: float = 0.0
+
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "ScraperConfig":
         """Build ScraperConfig from a flattened or nested dictionary."""
         merged: Dict[str, Any] = {}
 
-        # Allow nested structure (proxy.*, browser.*, performance.*, navigation.*, content.*)
-        for section in ["proxy", "browser", "performance", "navigation", "content"]:
+        # Allow nested structure (proxy.*, browser.*, performance.*, navigation.*, content.*, crawl.*)
+        for section in ["proxy", "browser", "performance", "navigation", "content", "crawl"]:
             if section in data and isinstance(data[section], dict):
                 merged.update(data[section])
 
         # Overwrite with top-level keys if any
         for k, v in data.items():
-            if k not in ["browser", "performance", "navigation", "content"]:
+            if k not in ["browser", "performance", "navigation", "content", "crawl"]:
                 merged[k] = v
 
         valid_fields = set(cls.__dataclass_fields__.keys())

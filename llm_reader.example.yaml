@@ -5,13 +5,13 @@
 # -----------------------------------------------------------------
 # 1. Proxy Configuration
 # -----------------------------------------------------------------
-# Supports residential, mobile, ISP, or datacenter proxies (e.g. Proxy-Seller).
+# Supports residential, mobile, ISP, or datacenter proxies.
 # Alternatively, set LLM_READER_PROXY="http://user:pass@host:port" in your environment.
 proxy:
   # Connection format 1 (Recommended): standard URL string
   # url: "http://login:password@11.55.11.0:49353"
 
-  # Connection format 2: separate host/port and credentials (e.g. from Proxy-Seller order)
+  # Connection format 2: separate host/port and credentials
   server: "http://11.55.11.0:49353" # update host and port
   username: "login"
   password: "password"
@@ -64,3 +64,26 @@ content:
   remove_tags: []          # e.g. ["noscript", "iframe"]
   extract: false
   max_characters: null     # Set e.g. 40000 to truncate text for LLM context, or null for full text
+
+# -----------------------------------------------------------------
+# 6. Full Website Crawling (`crawl_url`)
+# -----------------------------------------------------------------
+crawl:
+  max_depth: 2             # Maximum link depth to follow from base_url:
+                           #   Example starting at https://example.com (depth 0):
+                           #     depth 0 (crawled): https://example.com
+                           #     depth 1 (crawled): https://example.com/docs        (linked from depth 0)
+                           #     depth 2 (crawled): https://example.com/docs/api    (linked from depth 1)
+                           #     depth 3 (skipped): https://example.com/docs/api/v1 (linked from depth 2)
+                           #   Set max_depth: 0 to crawl only base_url.
+  crawl_limit: 100         # Maximum number of pages to crawl
+  same_domain_only: true   # Only follow links on the same host as base_url
+  include_subdomains: false
+  include_keywords: []     # e.g. ["docs", "guide"]
+  exclude_keywords: []     # e.g. ["login", "signup", "logout"]
+  include_paths: []        # Regex patterns for URLs to include
+  exclude_paths: []        # Regex patterns for URLs to exclude (e.g. [".*\\.pdf$"])
+  max_concurrency: 5       # Concurrent browser tabs per batch
+  max_retries: 2           # Retries on transient network/HTTP 429/5xx errors
+  retry_backoff: 1.0       # Base seconds for exponential backoff
+  request_delay: 0.0       # Optional politeness delay (seconds) between requests
