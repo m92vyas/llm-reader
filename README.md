@@ -185,7 +185,7 @@ https://github.com/m92vyas/llm-reader/wiki/Documentation
   <tr>
     <td width="20%" align="center" valign="middle">
       <a href="https://proxy-seller.com/?partner=E031794D853648C8">
-        <img src="proxy-seller.png" alt="Proxy-Seller" width="120">
+        <img src="assets/sponsors/proxy-seller.png" alt="Proxy-Seller" width="120">
       </a>
     </td>
     <td width="80%" valign="middle">
@@ -195,6 +195,26 @@ https://github.com/m92vyas/llm-reader/wiki/Documentation
       </p>
       <p><strong>Get 15% off with promo code LLMREADER.</strong></p>
       <a href="https://proxy-seller.com/?partner=E031794D853648C8">Visit Proxy-Seller</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="20%" align="center" valign="middle">
+      <a href="https://byteful.com/?utm_source=github&utm_medium=github-sponsor&utm_campaign=llm_reader_github_sponsorship">
+        <img src="assets/sponsors/byteful.png" alt="Byteful" width="140">
+      </a>
+    </td>
+    <td width="80%" valign="middle">
+      <strong>Byteful</strong>
+      <p>
+        <a href="https://byteful.com/?utm_source=github&utm_medium=github-sponsor&utm_campaign=llm_reader_github_sponsorship">
+          <img src="assets/sponsors/byteful-wide.png" alt="Byteful Banner" width="400">
+        </a>
+      </p>
+      <p>
+        Byteful supplies ethical residential, mobile, ISP, and datacenter proxies, plus scraping and AI automation tools.
+      </p>
+      <p><strong>Use code LLMREADER10: 10% off residential proxies.</strong></p>
+      <a href="https://byteful.com/?utm_source=github&utm_medium=github-sponsor&utm_campaign=llm_reader_github_sponsorship">Visit Byteful</a>
     </td>
   </tr>
 </table>
