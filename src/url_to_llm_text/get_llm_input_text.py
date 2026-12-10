@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 
+import asyncio
 from bs4 import BeautifulSoup, Comment
 import re
 from urllib.parse import urljoin
@@ -299,6 +300,51 @@ async def get_processed_text(
 
 
 async def _process_html(
+    page_source: str,
+    base_url: str,
+    html_parser: Optional[str] = None,
+    keep_images: Optional[bool] = None,
+    remove_svg_image: Optional[bool] = None,
+    remove_gif_image: Optional[bool] = None,
+    remove_image_types: Optional[List[str]] = None,
+    keep_webpage_links: Optional[bool] = None,
+    remove_script_tag: Optional[bool] = None,
+    remove_style_tag: Optional[bool] = None,
+    remove_tags: Optional[List[str]] = None,
+    extract: Optional[bool] = None,
+    remove_header_footer: Optional[bool] = None,
+    max_characters: Optional[int] = None,
+    output_format: Optional[str] = None,
+    markdown_citations: Optional[bool] = None,
+    sanitize_for_llm: Optional[bool] = None,
+    config: Optional[Union[ScraperConfig, Dict[str, Any], str]] = None,
+    collect_links: bool = False,
+) -> Tuple[str, List[str]]:
+    return await asyncio.to_thread(
+        _process_html_sync,
+        page_source=page_source,
+        base_url=base_url,
+        html_parser=html_parser,
+        keep_images=keep_images,
+        remove_svg_image=remove_svg_image,
+        remove_gif_image=remove_gif_image,
+        remove_image_types=remove_image_types,
+        keep_webpage_links=keep_webpage_links,
+        remove_script_tag=remove_script_tag,
+        remove_style_tag=remove_style_tag,
+        remove_tags=remove_tags,
+        extract=extract,
+        remove_header_footer=remove_header_footer,
+        max_characters=max_characters,
+        output_format=output_format,
+        markdown_citations=markdown_citations,
+        sanitize_for_llm=sanitize_for_llm,
+        config=config,
+        collect_links=collect_links,
+    )
+
+
+def _process_html_sync(
     page_source: str,
     base_url: str,
     html_parser: Optional[str] = None,

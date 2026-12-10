@@ -22,7 +22,13 @@ setup(
     ],
     extras_require={
         "stealth": ["patchright>=1.45.0"],
-        "all": ["patchright>=1.45.0"],
+        "server": ["fastapi>=0.115.0", "uvicorn[standard]>=0.30.0"],
+        "all": ["patchright>=1.45.0", "fastapi>=0.115.0", "uvicorn[standard]>=0.30.0"],
+    },
+    entry_points={
+        "console_scripts": [
+            "llm-reader-server=url_to_llm_text.server:main",
+        ],
     },
     include_package_data=True,
 )

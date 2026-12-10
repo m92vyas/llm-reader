@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: MIT
 
+import asyncio
 import inspect
 import os
 import re
 from typing import Any, Callable, Dict, Optional, Tuple, Union
+from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
@@ -15,6 +17,7 @@ from url_to_llm_text.config import (
     parse_proxy_list,
     proxy_dict_to_url,
 )
+from url_to_llm_text.security import validate_url_ssrf_async
 
 try:
     from playwright.async_api import async_playwright
@@ -187,6 +190,19 @@ def build_browser_kwargs(
     return launch_kwargs, context_kwargs
 
 
+_BINARY_CONTENT_PREFIXES = (
+    "image/",
+    "video/",
+    "audio/",
+    "font/",
+    "application/pdf",
+    "application/zip",
+    "application/gzip",
+    "application/x-tar",
+    "application/octet-stream",
+)
+
+
 async def fetch_page_http(
     url: str,
     cfg: ScraperConfig,
@@ -196,11 +212,20 @@ async def fetch_page_http(
     """
     Fast HTTP fetch using curl_cffi with browser TLS fingerprint impersonation.
 
+    Enforces SSRF validation (when cfg.block_private_ips=True), binary content-type
+    rejection, and cfg.max_html_bytes response size limit.
+
     Returns:
         Tuple[str, Optional[int], Optional[str]]: (html, status_code, error_message)
     """
     if CurlAsyncSession is None:
         return "", None, "curl_cffi is not installed"
+
+    if cfg.block_private_ips:
+        try:
+            await validate_url_ssrf_async(url, allow_private=False)
+        except ValueError as e:
+            return "", None, f"SSRF blocked: {e}"
 
     proxy_dict = _resolve_proxy(cfg, proxy=proxy)
     proxy_url = proxy_dict_to_url(proxy_dict)
@@ -212,15 +237,62 @@ async def fetch_page_http(
         "Accept-Language": cfg.locale or "en-US,en;q=0.9",
     }
 
+    max_bytes = cfg.max_html_bytes or 0
+
     try:
         async with CurlAsyncSession(impersonate=cfg.impersonate) as session:
-            resp = await session.get(
-                url,
-                headers=headers,
-                proxy=proxy_url,
-                timeout=cfg.http_timeout,
-                allow_redirects=True,
-            )
+            current_url = url
+            resp = None
+            # When SSRF protection is enabled, validate every redirect hop manually.
+            if cfg.block_private_ips:
+                for _ in range(10):
+                    resp = await session.get(
+                        current_url,
+                        headers=headers,
+                        proxy=proxy_url,
+                        timeout=cfg.http_timeout,
+                        allow_redirects=False,
+                    )
+                    if resp.status_code in (301, 302, 303, 307, 308):
+                        loc = resp.headers.get("location") or resp.headers.get("Location")
+                        if not loc:
+                            break
+                        next_url = urljoin(current_url, loc)
+                        try:
+                            await validate_url_ssrf_async(next_url, allow_private=False)
+                        except ValueError as e:
+                            return "", resp.status_code, f"SSRF blocked redirect: {e}"
+                        current_url = next_url
+                        continue
+                    break
+            else:
+                resp = await session.get(
+                    current_url,
+                    headers=headers,
+                    proxy=proxy_url,
+                    timeout=cfg.http_timeout,
+                    allow_redirects=True,
+                )
+
+            if resp is None:
+                return "", None, "Empty HTTP response"
+
+            content_type = (resp.headers.get("content-type") or resp.headers.get("Content-Type") or "").lower()
+            if any(content_type.startswith(prefix) for prefix in _BINARY_CONTENT_PREFIXES):
+                return "", resp.status_code, f"Unsupported binary content-type: {content_type}"
+
+            if max_bytes > 0:
+                cl_header = resp.headers.get("content-length") or resp.headers.get("Content-Length")
+                if cl_header:
+                    try:
+                        if int(cl_header) > max_bytes:
+                            return "", resp.status_code, f"Response too large ({cl_header} bytes > {max_bytes})"
+                    except ValueError:
+                        pass
+                raw_content = getattr(resp, "content", None)
+                if raw_content is not None and len(raw_content) > max_bytes:
+                    return "", resp.status_code, f"Response too large ({len(raw_content)} bytes > {max_bytes})"
+
             return resp.text or "", resp.status_code, None
     except Exception as e:
         return "", None, str(e)
@@ -239,6 +311,12 @@ async def fetch_page_with_context(
         Tuple[str, Optional[int], Optional[str]]: (page_source, http_status, error_message)
     """
     post_load_wait = wait if wait is not None else cfg.post_load_wait
+    if cfg.block_private_ips:
+        try:
+            await validate_url_ssrf_async(url, allow_private=False)
+        except ValueError as e:
+            return "", None, f"SSRF blocked: {e}"
+
     page = None
     try:
         page = await context.new_page()
@@ -247,6 +325,13 @@ async def fetch_page_with_context(
             req = route.request
             resource_type = req.resource_type
             req_url = req.url.lower()
+
+            if cfg.block_private_ips and req_url.startswith(("http://", "https://")):
+                try:
+                    await validate_url_ssrf_async(req.url, allow_private=False)
+                except ValueError:
+                    await route.abort()
+                    return
 
             if cfg.block_trackers and any(t in req_url for t in TRACKER_DOMAINS):
                 await route.abort()
@@ -266,7 +351,7 @@ async def fetch_page_with_context(
 
             await route.continue_()
 
-        if cfg.block_trackers or cfg.block_media or cfg.block_fonts or cfg.block_images:
+        if cfg.block_private_ips or cfg.block_trackers or cfg.block_media or cfg.block_fonts or cfg.block_images:
             await page.route("**/*", handle_route)
 
         response = await page.goto(url, wait_until=cfg.wait_until, timeout=cfg.timeout)
@@ -311,6 +396,195 @@ def _select_playwright_engine(backend: str):
     return async_playwright, "browser"
 
 
+class BrowserManager:
+    """
+    Lazy-initialized, shared browser manager for Playwright, Patchright (stealth),
+    or remote CDP browsers.
+
+    - Starts the browser only on the first browser-mode/fallback request.
+    - Reuses one browser process across requests, creating lightweight contexts per call.
+    - Bounds concurrent pages with an asyncio.Semaphore to prevent OOM.
+    - Automatically recovers from crashed/disconnected browsers or changed event loops.
+    - Periodically recycles local browsers after `max_pages` to avoid memory creep.
+    """
+
+    def __init__(self, concurrency: int = 3, max_pages: int = 150):
+        self._concurrency = max(1, concurrency)
+        self._max_pages = max(0, max_pages)
+        self._semaphore: Optional[asyncio.Semaphore] = None
+        self._lock: Optional[asyncio.Lock] = None
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._playwright: Any = None
+        self._browser: Any = None
+        self._backend_key: Optional[Tuple[str, str, Optional[str]]] = None
+        self._pages_served: int = 0
+        self._active_pages: int = 0
+
+    def _ensure_loop_primitives(self) -> None:
+        current_loop = asyncio.get_running_loop()
+        if self._loop is not current_loop:
+            # Event loop changed (e.g., multiple asyncio.run() calls in Python scripts).
+            # Drop stale references without awaiting on the old closed loop.
+            self._playwright = None
+            self._browser = None
+            self._backend_key = None
+            self._pages_served = 0
+            self._active_pages = 0
+            self._loop = current_loop
+            self._semaphore = asyncio.Semaphore(self._concurrency)
+            self._lock = asyncio.Lock()
+
+    @property
+    def is_running(self) -> bool:
+        try:
+            return self._browser is not None and bool(self._browser.is_connected())
+        except Exception:
+            return False
+
+    async def _close_unlocked(self) -> None:
+        browser = self._browser
+        pw = self._playwright
+        self._browser = None
+        self._playwright = None
+        self._backend_key = None
+        self._pages_served = 0
+        if browser is not None:
+            try:
+                await browser.close()
+            except Exception:
+                pass
+        if pw is not None:
+            try:
+                await pw.stop()
+            except Exception:
+                pass
+
+    async def close(self) -> None:
+        """Close the shared browser and Playwright/Patchright driver cleanly."""
+        if self._loop is None:
+            return
+        try:
+            current_loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        if self._loop is not current_loop:
+            self._playwright = None
+            self._browser = None
+            self._backend_key = None
+            return
+        if self._lock is not None:
+            async with self._lock:
+                await self._close_unlocked()
+
+    async def _get_or_launch_browser(
+        self,
+        backend: str,
+        resolved_cdp: Optional[str],
+        launch_kwargs: Dict[str, Any],
+    ) -> Tuple[Any, bool]:
+        is_cdp = bool(resolved_cdp)
+        proxy_server = (launch_kwargs.get("proxy") or {}).get("server") if isinstance(launch_kwargs.get("proxy"), dict) else None
+        key = (backend, resolved_cdp or "", proxy_server)
+
+        assert self._lock is not None
+        async with self._lock:
+            need_recycle = (
+                self._max_pages > 0
+                and self._pages_served >= self._max_pages
+                and self._active_pages == 0
+            )
+            if self._browser is not None and (not self.is_running or self._backend_key != key or need_recycle):
+                await self._close_unlocked()
+
+            if self._browser is None:
+                engine_fn, _ = _select_playwright_engine("patchright" if backend == "patchright" else "local")
+                self._playwright = await engine_fn().start()
+                if is_cdp:
+                    self._browser = await self._playwright.chromium.connect_over_cdp(resolved_cdp)
+                else:
+                    self._browser = await self._playwright.chromium.launch(**launch_kwargs)
+                self._backend_key = key
+                self._pages_served = 0
+
+            return self._browser, is_cdp
+
+    async def fetch(
+        self,
+        url: str,
+        cfg: ScraperConfig,
+        wait: Optional[float] = None,
+        user_agent: Optional[str] = None,
+        proxy: Optional[Union[str, Dict[str, Any]]] = None,
+        cdp_url: Optional[str] = None,
+    ) -> Tuple[str, Optional[int], str, Optional[str]]:
+        self._ensure_loop_primitives()
+        resolved_cdp = cdp_url or cfg.cdp_url or os.getenv("LLM_READER_CDP_URL")
+        backend = "cdp" if (resolved_cdp or cfg.browser_backend == "cdp") else cfg.browser_backend
+        is_cdp = bool(resolved_cdp)
+        method_label = "cdp" if is_cdp else ("patchright" if backend == "patchright" else "browser")
+
+        if cfg.block_private_ips:
+            try:
+                await validate_url_ssrf_async(url, allow_private=False)
+            except ValueError as e:
+                return "", None, method_label, f"SSRF blocked: {e}"
+
+        launch_kwargs, context_kwargs = build_browser_kwargs(cfg, user_agent=user_agent, proxy=proxy)
+        assert self._semaphore is not None
+
+        async with self._semaphore:
+            self._active_pages += 1
+            context = None
+            owns_context = True
+            try:
+                browser, is_cdp = await self._get_or_launch_browser(
+                    backend="patchright" if backend == "patchright" else ("cdp" if is_cdp else "local"),
+                    resolved_cdp=resolved_cdp,
+                    launch_kwargs=launch_kwargs,
+                )
+                if is_cdp and browser.contexts:
+                    context = browser.contexts[0]
+                    owns_context = False
+                else:
+                    context = await browser.new_context(**context_kwargs)
+                    owns_context = True
+
+                html, status_code, error = await fetch_page_with_context(context, url, cfg, wait=wait)
+                self._pages_served += 1
+                return html, status_code, method_label, error
+            except Exception as e:
+                # If browser crashed mid-request, reset so next request relaunches cleanly
+                if not self.is_running and self._lock is not None:
+                    async with self._lock:
+                        await self._close_unlocked()
+                return "", None, method_label, str(e)
+            finally:
+                self._active_pages = max(0, self._active_pages - 1)
+                if owns_context and context is not None:
+                    try:
+                        await context.close()
+                    except Exception:
+                        pass
+
+
+_SHARED_BROWSER_MANAGER: Optional[BrowserManager] = None
+
+
+def get_shared_browser_manager(concurrency: int = 3, max_pages: int = 150) -> BrowserManager:
+    """Return the process-wide lazy-initialized BrowserManager for Python library usage."""
+    global _SHARED_BROWSER_MANAGER
+    if _SHARED_BROWSER_MANAGER is None:
+        _SHARED_BROWSER_MANAGER = BrowserManager(concurrency=concurrency, max_pages=max_pages)
+    return _SHARED_BROWSER_MANAGER
+
+
+async def close_shared_browser() -> None:
+    """Close the process-wide shared BrowserManager (safe to call even if never started)."""
+    global _SHARED_BROWSER_MANAGER
+    if _SHARED_BROWSER_MANAGER is not None:
+        await _SHARED_BROWSER_MANAGER.close()
+
+
 async def _fetch_via_browser(
     url: str,
     cfg: ScraperConfig,
@@ -318,8 +592,22 @@ async def _fetch_via_browser(
     user_agent: Optional[str] = None,
     proxy: Optional[Union[str, Dict[str, Any]]] = None,
     cdp_url: Optional[str] = None,
+    browser_manager: Optional[BrowserManager] = None,
 ) -> Tuple[str, Optional[int], str, Optional[str]]:
     """Fetch HTML using local Playwright/Patchright or a remote CDP WebSocket URL."""
+    if browser_manager is not None:
+        return await browser_manager.fetch(
+            url=url, cfg=cfg, wait=wait, user_agent=user_agent, proxy=proxy, cdp_url=cdp_url
+        )
+    if cfg.use_shared_browser:
+        mgr = get_shared_browser_manager(
+            concurrency=cfg.browser_concurrency,
+            max_pages=cfg.browser_max_pages,
+        )
+        return await mgr.fetch(
+            url=url, cfg=cfg, wait=wait, user_agent=user_agent, proxy=proxy, cdp_url=cdp_url
+        )
+
     resolved_cdp = cdp_url or cfg.cdp_url or os.getenv("LLM_READER_CDP_URL")
     backend = "cdp" if (resolved_cdp or cfg.browser_backend == "cdp") else cfg.browser_backend
 
@@ -390,6 +678,8 @@ async def fetch_page_details(
     fetch_mode: Optional[str] = None,
     cdp_url: Optional[str] = None,
     html_fetcher: Optional[Callable[..., Any]] = None,
+    use_shared_browser: Optional[bool] = None,
+    browser_manager: Optional[BrowserManager] = None,
 ) -> Tuple[str, Optional[int], str, Optional[str]]:
     """
     Fetch raw HTML for a URL using the configured strategy:
@@ -402,6 +692,8 @@ async def fetch_page_details(
         Tuple[str, Optional[int], str, Optional[str]]: (html, status_code, fetch_method, error)
     """
     cfg = load_config(config)
+    if use_shared_browser is not None:
+        cfg.use_shared_browser = use_shared_browser
     mode = (fetch_mode or cfg.fetch_mode or "auto").lower()
 
     if html_fetcher is not None:
@@ -413,33 +705,44 @@ async def fetch_page_details(
     if mode == "http":
         html, status, err = await fetch_page_http(url, cfg, user_agent=user_agent, proxy=chosen_proxy)
         # Retry once with next proxy if multiple proxies exist and request failed
-        if (err or status in CHALLENGE_STATUS_CODES) and len(rotator) > 1:
-            html, status, err = await fetch_page_http(url, cfg, user_agent=user_agent, proxy=rotator.next())
+        if (err and not err.startswith("SSRF blocked")) or status in CHALLENGE_STATUS_CODES:
+            if len(rotator) > 1 and not (err and err.startswith("SSRF blocked")):
+                html, status, err = await fetch_page_http(url, cfg, user_agent=user_agent, proxy=rotator.next())
         return html, status, "http", err
 
     if mode == "browser":
         return await _fetch_via_browser(
-            url, cfg, wait=wait, user_agent=user_agent, proxy=chosen_proxy, cdp_url=cdp_url
+            url, cfg, wait=wait, user_agent=user_agent, proxy=chosen_proxy, cdp_url=cdp_url, browser_manager=browser_manager
         )
 
     # Default: "auto" (HTTP first -> browser fallback)
     if CurlAsyncSession is not None:
         html, status, err = await fetch_page_http(url, cfg, user_agent=user_agent, proxy=chosen_proxy)
+        if err and err.startswith("SSRF blocked"):
+            return "", status, "http", err
         if not err:
-            fallback_needed, _ = needs_browser_fallback(html, status)
+            fallback_needed, _ = await asyncio.to_thread(needs_browser_fallback, html, status)
             if not fallback_needed:
                 return html, status, "http", None
         elif len(rotator) > 1:
             # Try another proxy via HTTP before spinning up a browser
             html2, status2, err2 = await fetch_page_http(url, cfg, user_agent=user_agent, proxy=rotator.next())
+            if err2 and err2.startswith("SSRF blocked"):
+                return "", status2, "http", err2
             if not err2:
-                fallback_needed, _ = needs_browser_fallback(html2, status2)
+                fallback_needed, _ = await asyncio.to_thread(needs_browser_fallback, html2, status2)
                 if not fallback_needed:
                     return html2, status2, "http", None
 
     # Fallback to browser (local Playwright, Patchright, or remote CDP)
     b_html, b_status, b_method, b_err = await _fetch_via_browser(
-        url, cfg, wait=wait, user_agent=user_agent, proxy=rotator.next() or chosen_proxy, cdp_url=cdp_url
+        url,
+        cfg,
+        wait=wait,
+        user_agent=user_agent,
+        proxy=rotator.next() or chosen_proxy,
+        cdp_url=cdp_url,
+        browser_manager=browser_manager,
     )
     if b_html:
         return b_html, b_status, b_method, b_err
@@ -457,6 +760,8 @@ async def get_page_source(
     fetch_mode: Optional[str] = None,
     cdp_url: Optional[str] = None,
     html_fetcher: Optional[Callable[..., Any]] = None,
+    use_shared_browser: Optional[bool] = None,
+    browser_manager: Optional[BrowserManager] = None,
 ) -> str:
     """
     Get HTML text for a URL using smart HTTP-first fetching with automatic browser fallback,
@@ -472,6 +777,8 @@ async def get_page_source(
             fetch_mode=fetch_mode,
             cdp_url=cdp_url,
             html_fetcher=html_fetcher,
+            use_shared_browser=use_shared_browser,
+            browser_manager=browser_manager,
         )
         if error and not html:
             print("Error while getting page source: ", error)

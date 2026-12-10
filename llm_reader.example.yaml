@@ -23,7 +23,7 @@ proxy:
   # proxy_rotation: "round_robin"  # "round_robin" | "random"
 
 # -----------------------------------------------------------------
-# 2. Fetch Strategy & Remote Browser (See BROWSER_OPTIONS.md)
+# 2. Fetch Strategy & Remote Browser (See docs/BROWSER_OPTIONS.md)
 # -----------------------------------------------------------------
 fetch:
   fetch_mode: "auto"         # "auto" (HTTP first -> browser fallback) | "http" | "browser"

@@ -180,8 +180,13 @@ class ScraperConfig:
     fetch_mode: str = "auto"         # "auto" (HTTP first -> browser fallback) | "http" | "browser"
     browser_backend: str = "local"   # "local" (playwright) | "patchright" | "cdp"
     cdp_url: Optional[str] = None    # Remote CDP WebSocket URL (or LLM_READER_CDP_URL env var)
+    use_shared_browser: bool = False # Reuse a lazy-initialized shared BrowserManager across calls
+    browser_concurrency: int = 3     # Max concurrent browser pages when using shared BrowserManager
+    browser_max_pages: int = 150     # Recycle shared browser after N pages (0 = never)
     impersonate: str = "chrome"      # TLS fingerprint for curl_cffi HTTP client
     http_timeout: float = 15.0       # HTTP request timeout in seconds
+    max_html_bytes: int = 10_000_000 # Max HTTP response size in bytes (0 = unlimited)
+    block_private_ips: bool = False  # Block private/loopback/link-local IPs (SSRF protection)
 
     # Browser & Anti-Bot Fingerprint
     headless: bool = True

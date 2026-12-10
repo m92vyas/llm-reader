@@ -13,11 +13,19 @@ You can also refer to my other repo [AI-web_scraper](https://github.com/m92vyas/
 # Install llm-reader
 pip install git+https://github.com/m92vyas/llm-reader.git
 
+# Or install with the self-hosted FastAPI server extras
+pip install "git+https://github.com/m92vyas/llm-reader.git#egg=llm-reader[server]"
+
 # Optional: download Chromium for local browser fallback (for JS-heavy / SPA websites)
 playwright install chromium
 ```
 
-> **Note on Browser Options, RAM & Concurrency:** `llm-reader` uses fast HTTP-first fetching by default (`fetch_mode="auto"`) and only falls back to a browser when a page requires JavaScript rendering or triggers a bot challenge. To learn how local browsers affect RAM/concurrency and how to connect remote CDP or paid headless browser APIs without installing Chromium locally, see the **[Browser Options & Concurrency Guide](BROWSER_OPTIONS.md)**.
+> **Note on Browser Options, RAM & Concurrency:** `llm-reader` uses fast HTTP-first fetching by default (`fetch_mode="auto"`) and only falls back to a browser when a page requires JavaScript rendering or triggers a bot challenge. To learn how local browsers affect RAM/concurrency and how to connect remote CDP or paid headless browser APIs without installing Chromium locally, see the **[Browser Options & Concurrency Guide](docs/BROWSER_OPTIONS.md)**.
+
+### Self-Hosted Server:
+Run `llm-reader` as a lightweight, single-process FastAPI + Uvicorn API (drop-in Jina Reader `/r/{url}` & Firecrawl-style `/read`, `/crawl`, `/crawl/stream`, `/health`) with lazy browser pooling, SSRF protection, and optional in-memory or SQLite TTL caching.
+
+See the full **[Self-Hosted Server Guide](docs/SERVER.md)** for Docker setup, API reference, security options, and worker/browser/CPU sizing recommendations.
 
 ### Import:
 ```python
@@ -168,7 +176,11 @@ Output
 ---
 
 ### Documentation:
-https://github.com/m92vyas/llm-reader/wiki/Documentation
+See the **[Full Documentation & Parameter Reference](docs/DOCUMENTATION.md)** for all web scraping, HTML cleaning, configuration, and API parameters, as well as links to:
+- [Browser Options & Concurrency Guide](docs/BROWSER_OPTIONS.md)
+- [Website Crawling Guide](docs/CRAWLING.md)
+- [Self-Hosted Server Guide](docs/SERVER.md)
+- [Cost-Effective Scraping Alternatives](docs/Cheaper_Alternative.md)
 
 ---
 
@@ -266,7 +278,7 @@ content:
 
 - You can also replace `get_page_source` with any paid scraping API (e.g. [Scrappey](https://scrappey.com/?ref=rishi)) if you prefer API-based unblocking, and pass the HTML to `get_processed_text`.
 
-- You can use [this guide](Cheaper_Alternative.md) to get an pay as you go option compared to subscription based solutions like Firecrawl.
+- You can use [this guide](docs/Cheaper_Alternative.md) to get an pay as you go option compared to subscription based solutions like Firecrawl.
 
 - You can save in your subscription cost and also in downstream LLM usage cost.
 
@@ -275,7 +287,7 @@ content:
 ### Website Crawling:
 `llm-reader` also supports full website crawling via `crawl_url` with BFS depth/limit controls, keyword & regex URL filtering, shared-browser concurrency, retries, proxy support, and failed-URL reporting.
 
-See the full [Crawling Guide & Parameter Reference](CRAWLING.md) for usage examples and all available options.
+See the full [Crawling Guide & Parameter Reference](docs/CRAWLING.md) for usage examples and all available options.
 
 ---
 

@@ -52,12 +52,29 @@ When a site requires a real browser, you do **not** have to run Chromium on your
 playwright install chromium
 ```
 
+> **Lazy-Initialized Shared Browser Manager:**
+> - **In the Self-Hosted Server:** Enabled automatically (`use_shared_browser=True`). Chromium is **never launched** on startup—it lazy-initializes only on the first request that needs a browser (`fetch_mode="browser"` or `"auto"` fallback), then reuses that single browser process across requests with bounded concurrency (`LLM_READER_BROWSER_CONCURRENCY`) and periodic recycling (`LLM_READER_BROWSER_MAX_PAGES`).
+> - **In Python Scripts (Non-Server Usage):** By default, single-page calls (`url_to_llm_text` / `read_url`) launch and close a fresh browser per call so nothing stays running in short scripts. When scraping multiple URLs in a loop or batch, enable `use_shared_browser=True` to reuse the same lazy-initialized `BrowserManager` (works with **Playwright**, **Patchright Stealth**, and **remote CDP**), and call `close_shared_browser()` when finished:
+>
+> ```python
+> from url_to_llm_text import url_to_llm_text, close_shared_browser
+>
+> try:
+>     for u in urls:
+>         text = await url_to_llm_text(u, use_shared_browser=True)
+> finally:
+>     await close_shared_browser()
+> ```
+>
+> `BrowserManager` automatically handles crashed/disconnected browsers, event-loop changes across multiple `asyncio.run()` calls, and concurrent tab limits (`browser_concurrency`).
+
 ### Option B: Local Stealth Browser Fork
 For stricter bot-detection checks when running locally, you can install the stealth extra (`browser_backend="patchright"`):
 ```bash
-pip install "llm-reader[stealth]"
+pip install "git+https://github.com/m92vyas/llm-reader.git#egg=llm-reader[stealth]"
 patchright install chromium
 ```
+*(Works with `use_shared_browser=True` and the server's shared `BrowserManager` too.)*
 
 ### Option C: Remote CDP Browser (Zero Local Chromium)
 If you use a **managed cloud browser service** or your own **remote browser container**, you can connect over the standard Chrome DevTools Protocol (CDP) WebSocket URL (`wss://...`).

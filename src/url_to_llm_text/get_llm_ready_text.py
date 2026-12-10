@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
 
-from typing import Any, Callable, Dict, List, Optional, Union
+import asyncio
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from url_to_llm_text.config import ReadResult, ScraperConfig, load_config
-from url_to_llm_text.get_html_text import fetch_page_details
+from url_to_llm_text.get_html_text import BrowserManager, fetch_page_details
 from url_to_llm_text.get_llm_input_text import (
     extract_title,
     get_processed_text,
@@ -34,6 +35,8 @@ async def url_to_llm_text(
     sanitize_for_llm: Optional[bool] = None,
     cdp_url: Optional[str] = None,
     html_fetcher: Optional[Callable[..., Any]] = None,
+    use_shared_browser: Optional[bool] = None,
+    browser_manager: Optional[BrowserManager] = None,
 ) -> str:
     """
     Main function to scrape a URL and return clean LLM-friendly text or Markdown.
@@ -77,6 +80,8 @@ async def url_to_llm_text(
             fetch_mode=fetch_mode,
             cdp_url=cdp_url,
             html_fetcher=html_fetcher,
+            use_shared_browser=use_shared_browser,
+            browser_manager=browser_manager,
         )
 
         if not page_source:
@@ -132,6 +137,9 @@ async def read_url(
     sanitize_for_llm: Optional[bool] = None,
     cdp_url: Optional[str] = None,
     html_fetcher: Optional[Callable[..., Any]] = None,
+    use_shared_browser: Optional[bool] = None,
+    browser_manager: Optional[BrowserManager] = None,
+    formats: Optional[Tuple[str, ...]] = None,
 ) -> ReadResult:
     """
     Scrape a URL and return a structured `ReadResult` containing both
@@ -139,6 +147,7 @@ async def read_url(
     """
     try:
         cfg = load_config(config)
+        want_formats = set(formats) if formats else {"text", "markdown"}
 
         page_source, status_code, fetch_method, error = await fetch_page_details(
             url=url,
@@ -149,6 +158,8 @@ async def read_url(
             fetch_mode=fetch_mode,
             cdp_url=cdp_url,
             html_fetcher=html_fetcher,
+            use_shared_browser=use_shared_browser,
+            browser_manager=browser_manager,
         )
 
         if not page_source:
@@ -159,46 +170,72 @@ async def read_url(
                 error=error or "Empty page source",
             )
 
-        title = extract_title(page_source, html_parser=html_parser or cfg.html_parser)
+        title = await asyncio.to_thread(extract_title, page_source, html_parser or cfg.html_parser)
 
-        text_out, links = await get_processed_text_and_links(
-            page_source=page_source,
-            base_url=url,
-            html_parser=html_parser,
-            keep_images=keep_images,
-            remove_svg_image=remove_svg_image,
-            remove_gif_image=remove_gif_image,
-            remove_image_types=remove_image_types,
-            keep_webpage_links=keep_webpage_links,
-            remove_script_tag=remove_script_tag,
-            remove_style_tag=remove_style_tag,
-            remove_tags=remove_tags,
-            remove_header_footer=remove_header_footer,
-            max_characters=max_characters,
-            output_format="text",
-            sanitize_for_llm=sanitize_for_llm,
-            config=cfg,
-        )
+        text_out = ""
+        links: List[str] = []
+        if "text" in want_formats:
+            text_out, links = await get_processed_text_and_links(
+                page_source=page_source,
+                base_url=url,
+                html_parser=html_parser,
+                keep_images=keep_images,
+                remove_svg_image=remove_svg_image,
+                remove_gif_image=remove_gif_image,
+                remove_image_types=remove_image_types,
+                keep_webpage_links=keep_webpage_links,
+                remove_script_tag=remove_script_tag,
+                remove_style_tag=remove_style_tag,
+                remove_tags=remove_tags,
+                remove_header_footer=remove_header_footer,
+                max_characters=max_characters,
+                output_format="text",
+                sanitize_for_llm=sanitize_for_llm,
+                config=cfg,
+            )
 
-        md_out = await get_processed_text(
-            page_source=page_source,
-            base_url=url,
-            html_parser=html_parser,
-            keep_images=keep_images,
-            remove_svg_image=remove_svg_image,
-            remove_gif_image=remove_gif_image,
-            remove_image_types=remove_image_types,
-            keep_webpage_links=keep_webpage_links,
-            remove_script_tag=remove_script_tag,
-            remove_style_tag=remove_style_tag,
-            remove_tags=remove_tags,
-            remove_header_footer=remove_header_footer,
-            max_characters=max_characters,
-            output_format="markdown",
-            markdown_citations=markdown_citations,
-            sanitize_for_llm=sanitize_for_llm,
-            config=cfg,
-        )
+        md_out = ""
+        if "markdown" in want_formats:
+            if "text" in want_formats:
+                md_out = await get_processed_text(
+                    page_source=page_source,
+                    base_url=url,
+                    html_parser=html_parser,
+                    keep_images=keep_images,
+                    remove_svg_image=remove_svg_image,
+                    remove_gif_image=remove_gif_image,
+                    remove_image_types=remove_image_types,
+                    keep_webpage_links=keep_webpage_links,
+                    remove_script_tag=remove_script_tag,
+                    remove_style_tag=remove_style_tag,
+                    remove_tags=remove_tags,
+                    remove_header_footer=remove_header_footer,
+                    max_characters=max_characters,
+                    output_format="markdown",
+                    markdown_citations=markdown_citations,
+                    sanitize_for_llm=sanitize_for_llm,
+                    config=cfg,
+                )
+            else:
+                md_out, links = await get_processed_text_and_links(
+                    page_source=page_source,
+                    base_url=url,
+                    html_parser=html_parser,
+                    keep_images=keep_images,
+                    remove_svg_image=remove_svg_image,
+                    remove_gif_image=remove_gif_image,
+                    remove_image_types=remove_image_types,
+                    keep_webpage_links=keep_webpage_links,
+                    remove_script_tag=remove_script_tag,
+                    remove_style_tag=remove_style_tag,
+                    remove_tags=remove_tags,
+                    remove_header_footer=remove_header_footer,
+                    max_characters=max_characters,
+                    output_format="markdown",
+                    markdown_citations=markdown_citations,
+                    sanitize_for_llm=sanitize_for_llm,
+                    config=cfg,
+                )
 
         return ReadResult(
             url=url,

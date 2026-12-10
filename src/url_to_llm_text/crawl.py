@@ -14,6 +14,7 @@ except ImportError:
 
 from url_to_llm_text.config import ScraperConfig, load_config
 from url_to_llm_text.get_html_text import (
+    BrowserManager,
     build_browser_kwargs,
     fetch_page_http,
     fetch_page_with_context,
@@ -147,6 +148,8 @@ async def _fetch_and_process_with_retries(
     max_retries: int,
     retry_backoff: float,
     request_delay: float,
+    browser_manager: Optional[BrowserManager] = None,
+    cdp_url: Optional[str] = None,
 ) -> Tuple[Optional[Dict[str, Any]], List[str], Optional[Dict[str, Any]]]:
     """
     Fetch a single URL with bounded concurrency, retries/backoff, and HTML processing.
@@ -170,24 +173,57 @@ async def _fetch_and_process_with_retries(
                     cfg=cfg,
                     proxy=proxy,
                 )
+                if error and error.startswith("SSRF blocked"):
+                    return None, [], {
+                        "url": url,
+                        "depth": depth,
+                        "status": status_code,
+                        "error": error,
+                    }
                 if fetch_mode == "auto":
-                    need_browser, _ = needs_browser_fallback(page_source, status_code)
+                    need_browser, _ = await asyncio.to_thread(needs_browser_fallback, page_source, status_code)
                     if error or need_browser:
-                        ctx = await get_context()
-                        page_source, status_code, error = await fetch_page_with_context(
-                            context=ctx,
-                            url=url,
-                            cfg=cfg,
-                            wait=wait,
-                        )
+                        if browser_manager is not None:
+                            page_source, status_code, _, error = await browser_manager.fetch(
+                                url=url,
+                                cfg=cfg,
+                                wait=wait,
+                                proxy=proxy,
+                                cdp_url=cdp_url,
+                            )
+                        else:
+                            ctx = await get_context()
+                            page_source, status_code, error = await fetch_page_with_context(
+                                context=ctx,
+                                url=url,
+                                cfg=cfg,
+                                wait=wait,
+                            )
             else:
-                ctx = await get_context()
-                page_source, status_code, error = await fetch_page_with_context(
-                    context=ctx,
-                    url=url,
-                    cfg=cfg,
-                    wait=wait,
-                )
+                if browser_manager is not None:
+                    page_source, status_code, _, error = await browser_manager.fetch(
+                        url=url,
+                        cfg=cfg,
+                        wait=wait,
+                        proxy=proxy,
+                        cdp_url=cdp_url,
+                    )
+                else:
+                    ctx = await get_context()
+                    page_source, status_code, error = await fetch_page_with_context(
+                        context=ctx,
+                        url=url,
+                        cfg=cfg,
+                        wait=wait,
+                    )
+
+            if error and error.startswith("SSRF blocked"):
+                return None, [], {
+                    "url": url,
+                    "depth": depth,
+                    "status": status_code,
+                    "error": error,
+                }
 
             last_status = status_code
             last_error = error
@@ -284,6 +320,7 @@ async def crawl_url(
     retry_backoff: Optional[float] = None,
     request_delay: Optional[float] = None,
     on_page: Optional[Callable[[Dict[str, Any]], Any]] = None,
+    on_error: Optional[Callable[[Dict[str, Any]], Any]] = None,
     # Single-page url_to_llm_text options (full parity + proxy integration)
     wait: Optional[float] = None,
     user_agent: Optional[str] = None,
@@ -304,6 +341,7 @@ async def crawl_url(
     output_format: Optional[str] = None,
     cdp_url: Optional[str] = None,
     config: Optional[Union[ScraperConfig, Dict[str, Any], str]] = None,
+    browser_manager: Optional[BrowserManager] = None,
 ) -> Dict[str, List[Dict[str, Any]]]:
     """
     Crawl a website starting from `base_url` using breadth-first search (BFS),
@@ -396,7 +434,7 @@ async def crawl_url(
             return context
 
     try:
-        if _fetch_mode == "browser":
+        if _fetch_mode == "browser" and browser_manager is None:
             await get_context()
 
         for depth in range(_max_depth + 1):
@@ -413,47 +451,52 @@ async def crawl_url(
                 batch = frontier[idx : idx + batch_size]
                 idx += batch_size
 
-                tasks = [
-                    _fetch_and_process_with_retries(
-                        get_context=get_context,
-                        semaphore=semaphore,
-                        url=u,
-                        depth=depth,
-                        cfg=cfg,
-                        fetch_mode=_fetch_mode,
-                        proxy=proxy,
-                        wait=wait,
-                        html_parser=html_parser,
-                        keep_images=keep_images,
-                        remove_svg_image=remove_svg_image,
-                        remove_gif_image=remove_gif_image,
-                        remove_image_types=remove_image_types,
-                        keep_webpage_links=keep_webpage_links,
-                        remove_script_tag=remove_script_tag,
-                        remove_style_tag=remove_style_tag,
-                        remove_tags=remove_tags,
-                        extract=extract,
-                        remove_header_footer=remove_header_footer,
-                        max_characters=max_characters,
-                        output_format=output_format,
-                        max_retries=_max_retries,
-                        retry_backoff=_retry_backoff,
-                        request_delay=_request_delay,
-                    )
-                    for u in batch
-                ]
+                async def _run_one(target_url: str):
+                    try:
+                        out = await _fetch_and_process_with_retries(
+                            get_context=get_context,
+                            semaphore=semaphore,
+                            url=target_url,
+                            depth=depth,
+                            cfg=cfg,
+                            fetch_mode=_fetch_mode,
+                            proxy=proxy,
+                            wait=wait,
+                            html_parser=html_parser,
+                            keep_images=keep_images,
+                            remove_svg_image=remove_svg_image,
+                            remove_gif_image=remove_gif_image,
+                            remove_image_types=remove_image_types,
+                            keep_webpage_links=keep_webpage_links,
+                            remove_script_tag=remove_script_tag,
+                            remove_style_tag=remove_style_tag,
+                            remove_tags=remove_tags,
+                            extract=extract,
+                            remove_header_footer=remove_header_footer,
+                            max_characters=max_characters,
+                            output_format=output_format,
+                            max_retries=_max_retries,
+                            retry_backoff=_retry_backoff,
+                            request_delay=_request_delay,
+                            browser_manager=browser_manager,
+                            cdp_url=cdp_url,
+                        )
+                        return target_url, out, None
+                    except Exception as exc:
+                        return target_url, None, exc
 
-                batch_outcomes = await asyncio.gather(*tasks, return_exceptions=True)
-
-                for target_url, outcome in zip(batch, batch_outcomes):
-                    if isinstance(outcome, Exception):
+                coros = [_run_one(u) for u in batch]
+                for fut in asyncio.as_completed(coros):
+                    target_url, outcome, exc = await fut
+                    if exc is not None:
                         failure = {
                             "url": target_url,
                             "depth": depth,
                             "status": None,
-                            "error": str(outcome),
+                            "error": str(exc),
                         }
                         failed_urls.append(failure)
+                        await _emit_callback(on_error, failure)
                         continue
 
                     success_rec, raw_links, failure_rec = outcome
@@ -462,6 +505,7 @@ async def crawl_url(
                         await _emit_callback(on_page, success_rec)
                     elif failure_rec is not None:
                         failed_urls.append(failure_rec)
+                        await _emit_callback(on_error, failure_rec)
 
                     # Discover next-depth URLs if we haven't reached max_depth or crawl_limit
                     if depth < _max_depth and len(results) < _crawl_limit and raw_links:

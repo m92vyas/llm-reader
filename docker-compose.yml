@@ -1,0 +1,17 @@
+services:
+  llm-reader:
+    build:
+      context: .
+      args:
+        INSTALL_BROWSER: "true"
+    ports:
+      - "${LLM_READER_PORT:-8000}:${LLM_READER_PORT:-8000}"
+    environment:
+      # Optional: set LLM_READER_API_KEY to enable Bearer token auth
+      LLM_READER_API_KEY: "${LLM_READER_API_KEY:-}"
+      LLM_READER_PORT: "${LLM_READER_PORT:-8000}"
+      LLM_READER_WORKERS: "1"
+      LLM_READER_BROWSER_CONCURRENCY: "3"
+      LLM_READER_CACHE_BACKEND: "memory"   # or "sqlite"
+      LLM_READER_CACHE_TTL: "300"
+    restart: unless-stopped

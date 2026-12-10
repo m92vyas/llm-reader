@@ -142,7 +142,7 @@ asyncio.run(main())
 
 ## Configuration via `llm_reader.yaml`
 
-You can configure crawl defaults in `llm_reader.yaml` (see [`llm_reader.example.yaml`](llm_reader.example.yaml)):
+You can configure crawl defaults in `llm_reader.yaml` (see [`llm_reader.example.yaml`](../llm_reader.example.yaml)):
 
 ```yaml
 crawl:
