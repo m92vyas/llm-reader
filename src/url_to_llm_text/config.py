@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: MIT
 
-import os
 import json
+import os
+import random
+import threading
 from dataclasses import dataclass, field
-from typing import Optional, Union, Dict, List, Any
-from urllib.parse import urlsplit
+from typing import Any, Dict, List, Optional, Union
+from urllib.parse import quote, urlsplit
 
 try:
     import yaml
@@ -16,7 +18,7 @@ except ImportError:
 def parse_proxy(proxy: Optional[Union[str, Dict[str, Any]]] = None) -> Optional[Dict[str, str]]:
     """
     Normalizes a proxy URL string, dictionary, or environment variable into Playwright format.
-    
+
     Accepts:
       - "http://user:pass@host:port" or "http://host:port" or "socks5://host:port"
       - {"server": "http://host:port", "username": "...", "password": "..."}
@@ -29,16 +31,15 @@ def parse_proxy(proxy: Optional[Union[str, Dict[str, Any]]] = None) -> Optional[
         return None
 
     if isinstance(proxy, dict):
-        # Already a dictionary
         config: Dict[str, str] = {}
         server = proxy.get("server") or proxy.get("url")
         if server:
             config["server"] = str(server)
-        if "username" in proxy and proxy["username"]:
+        if proxy.get("username"):
             config["username"] = str(proxy["username"])
-        if "password" in proxy and proxy["password"]:
+        if proxy.get("password"):
             config["password"] = str(proxy["password"])
-        if "bypass" in proxy and proxy["bypass"]:
+        if proxy.get("bypass"):
             config["bypass"] = str(proxy["bypass"])
         return config if "server" in config else None
 
@@ -46,11 +47,11 @@ def parse_proxy(proxy: Optional[Union[str, Dict[str, Any]]] = None) -> Optional[
         parsed = urlsplit(proxy.strip())
         if not parsed.hostname:
             return None
-        
+
         server_netloc = parsed.hostname
         if parsed.port:
             server_netloc += f":{parsed.port}"
-        
+
         server_scheme = parsed.scheme or "http"
         config = {"server": f"{server_scheme}://{server_netloc}"}
 
@@ -64,12 +65,123 @@ def parse_proxy(proxy: Optional[Union[str, Dict[str, Any]]] = None) -> Optional[
     return None
 
 
+def proxy_dict_to_url(proxy_cfg: Optional[Dict[str, str]]) -> Optional[str]:
+    """Convert a normalized Playwright-style proxy dict into a URL string for HTTP clients."""
+    if not proxy_cfg or not proxy_cfg.get("server"):
+        return None
+    server = proxy_cfg["server"]
+    username = proxy_cfg.get("username")
+    password = proxy_cfg.get("password")
+    if not username:
+        return server
+
+    parsed = urlsplit(server)
+    auth = quote(username, safe="")
+    if password is not None:
+        auth += f":{quote(password, safe='')}"
+    scheme = parsed.scheme or "http"
+    host = parsed.hostname or ""
+    port = f":{parsed.port}" if parsed.port else ""
+    return f"{scheme}://{auth}@{host}{port}"
+
+
+def parse_proxy_list(
+    proxy: Optional[Union[str, Dict[str, Any], List[Union[str, Dict[str, Any]]]]] = None,
+    proxies: Optional[List[Union[str, Dict[str, Any]]]] = None,
+) -> List[Dict[str, str]]:
+    """
+    Normalize single proxy, list of proxies, or LLM_READER_PROXIES env var
+    into a deduplicated list of Playwright-compatible proxy dicts.
+    """
+    candidates: List[Union[str, Dict[str, Any]]] = []
+
+    if isinstance(proxy, list):
+        candidates.extend(proxy)
+    elif proxy is not None:
+        candidates.append(proxy)
+
+    if proxies:
+        candidates.extend(proxies)
+
+    if not candidates:
+        env_multi = os.getenv("LLM_READER_PROXIES")
+        if env_multi:
+            candidates.extend(p.strip() for p in env_multi.split(",") if p.strip())
+        else:
+            single = parse_proxy(None)
+            return [single] if single else []
+
+    normalized: List[Dict[str, str]] = []
+    seen = set()
+    for item in candidates:
+        parsed = parse_proxy(item) if not isinstance(item, dict) else parse_proxy(item)
+        if not parsed:
+            continue
+        key = (parsed.get("server", ""), parsed.get("username", ""), parsed.get("password", ""))
+        if key not in seen:
+            seen.add(key)
+            normalized.append(parsed)
+
+    return normalized
+
+
+class ProxyRotator:
+    """Thread-safe round-robin or random proxy rotator."""
+
+    def __init__(
+        self,
+        proxies: List[Union[str, Dict[str, Any]]],
+        strategy: str = "round_robin",
+    ):
+        self._proxies: List[Dict[str, str]] = parse_proxy_list(proxies=proxies)
+        self._strategy = strategy if strategy in ("round_robin", "random") else "round_robin"
+        self._index = 0
+        self._lock = threading.Lock()
+
+    def __len__(self) -> int:
+        return len(self._proxies)
+
+    def next(self) -> Optional[Dict[str, str]]:
+        """Return the next proxy dict, or None if no proxies are configured."""
+        if not self._proxies:
+            return None
+        with self._lock:
+            if self._strategy == "random":
+                return random.choice(self._proxies)
+            proxy = self._proxies[self._index % len(self._proxies)]
+            self._index += 1
+            return proxy
+
+
+@dataclass
+class ReadResult:
+    """Structured result returned by `read_url()`."""
+
+    url: str
+    title: str = ""
+    text: str = ""
+    markdown: str = ""
+    links: List[str] = field(default_factory=list)
+    status_code: Optional[int] = None
+    fetch_method: str = ""  # "http" | "browser" | "patchright" | "cdp" | "custom"
+    error: Optional[str] = None
+
+
 @dataclass
 class ScraperConfig:
-    """Configuration for browser navigation, proxying, bandwidth saving, and text extraction."""
+    """Configuration for fetching, proxying, browser fallback, bandwidth saving, and text extraction."""
 
     # Proxy Configuration
-    proxy: Optional[Union[str, Dict[str, Any]]] = None
+    proxy: Optional[Union[str, Dict[str, Any], List[Union[str, Dict[str, Any]]]]] = None
+    proxies: List[Union[str, Dict[str, Any]]] = field(default_factory=list)
+    proxy_rotation: str = "round_robin"  # "round_robin" | "random"
+
+    # Fetch Strategy & Remote Browser Options
+    fetch_mode: str = "auto"         # "auto" (HTTP first -> browser fallback) | "http" | "browser"
+    browser_backend: str = "local"   # "local" (playwright) | "patchright" | "cdp"
+    cdp_url: Optional[str] = None    # Remote CDP WebSocket URL (or LLM_READER_CDP_URL env var)
+    impersonate: str = "chrome"      # TLS fingerprint for curl_cffi HTTP client
+    http_timeout: float = 15.0       # HTTP request timeout in seconds
 
     # Browser & Anti-Bot Fingerprint
     headless: bool = True
@@ -96,6 +208,9 @@ class ScraperConfig:
 
     # Content & HTML Cleaning (Token Reduction)
     html_parser: str = "lxml"
+    output_format: str = "text"      # "text" (inscriptis layout) | "markdown"
+    markdown_citations: bool = False # Convert inline links to numbered [n] + References section
+    sanitize_for_llm: bool = True    # Strip hidden prompt-injection elements & zero-width chars
     keep_images: bool = True
     remove_svg_image: bool = True
     remove_gif_image: bool = True
@@ -129,14 +244,15 @@ class ScraperConfig:
         """Build ScraperConfig from a flattened or nested dictionary."""
         merged: Dict[str, Any] = {}
 
-        # Allow nested structure (proxy.*, browser.*, performance.*, navigation.*, content.*, crawl.*)
-        for section in ["proxy", "browser", "performance", "navigation", "content", "crawl"]:
+        # Allow nested structure (proxy.*, fetch.*, browser.*, performance.*, navigation.*, content.*, crawl.*)
+        sections = ["proxy", "fetch", "browser", "performance", "navigation", "content", "crawl"]
+        for section in sections:
             if section in data and isinstance(data[section], dict):
                 merged.update(data[section])
 
         # Overwrite with top-level keys if any
         for k, v in data.items():
-            if k not in ["browser", "performance", "navigation", "content", "crawl"]:
+            if k not in ("fetch", "browser", "performance", "navigation", "content", "crawl"):
                 merged[k] = v
 
         valid_fields = set(cls.__dataclass_fields__.keys())
@@ -183,5 +299,4 @@ def load_config(config_source: Optional[Union[ScraperConfig, Dict[str, Any], str
         except Exception as e:
             print(f"Warning: Failed to load config from {target_file}: {e}")
 
-    # Fallback to default
     return ScraperConfig()

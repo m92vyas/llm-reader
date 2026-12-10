@@ -13,7 +13,12 @@ except ImportError:
     async_playwright = None
 
 from url_to_llm_text.config import ScraperConfig, load_config
-from url_to_llm_text.get_html_text import build_browser_kwargs, fetch_page_with_context
+from url_to_llm_text.get_html_text import (
+    build_browser_kwargs,
+    fetch_page_http,
+    fetch_page_with_context,
+    needs_browser_fallback,
+)
 from url_to_llm_text.get_llm_input_text import get_processed_text_and_links
 
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
@@ -118,11 +123,13 @@ async def _emit_callback(callback: Optional[Callable[[Dict[str, Any]], Any]], it
 
 
 async def _fetch_and_process_with_retries(
-    context: Any,
+    get_context: Callable[[], Any],
     semaphore: asyncio.Semaphore,
     url: str,
     depth: int,
     cfg: ScraperConfig,
+    fetch_mode: str,
+    proxy: Optional[Union[str, Dict[str, Any]]],
     wait: Optional[float],
     html_parser: Optional[str],
     keep_images: Optional[bool],
@@ -136,6 +143,7 @@ async def _fetch_and_process_with_retries(
     extract: Optional[bool],
     remove_header_footer: Optional[bool],
     max_characters: Optional[int],
+    output_format: Optional[str],
     max_retries: int,
     retry_backoff: float,
     request_delay: float,
@@ -152,12 +160,35 @@ async def _fetch_and_process_with_retries(
             if request_delay > 0:
                 await asyncio.sleep(request_delay)
 
-            page_source, status_code, error = await fetch_page_with_context(
-                context=context,
-                url=url,
-                cfg=cfg,
-                wait=wait,
-            )
+            page_source = ""
+            status_code = None
+            error = None
+
+            if fetch_mode in ("auto", "http"):
+                page_source, status_code, error = await fetch_page_http(
+                    url=url,
+                    cfg=cfg,
+                    proxy=proxy,
+                )
+                if fetch_mode == "auto":
+                    need_browser, _ = needs_browser_fallback(page_source, status_code)
+                    if error or need_browser:
+                        ctx = await get_context()
+                        page_source, status_code, error = await fetch_page_with_context(
+                            context=ctx,
+                            url=url,
+                            cfg=cfg,
+                            wait=wait,
+                        )
+            else:
+                ctx = await get_context()
+                page_source, status_code, error = await fetch_page_with_context(
+                    context=ctx,
+                    url=url,
+                    cfg=cfg,
+                    wait=wait,
+                )
+
             last_status = status_code
             last_error = error
 
@@ -205,6 +236,7 @@ async def _fetch_and_process_with_retries(
             extract=extract,
             remove_header_footer=remove_header_footer,
             max_characters=max_characters,
+            output_format=output_format,
             config=cfg,
         )
 
@@ -266,8 +298,11 @@ async def crawl_url(
     remove_tags: Optional[List[str]] = None,
     remove_header_footer: Optional[bool] = None,
     extract: Optional[bool] = None,
-    proxy: Optional[Union[str, Dict[str, Any]]] = None,
+    proxy: Optional[Union[str, Dict[str, Any], List[Union[str, Dict[str, Any]]]]] = None,
     max_characters: Optional[int] = None,
+    fetch_mode: Optional[str] = None,
+    output_format: Optional[str] = None,
+    cdp_url: Optional[str] = None,
     config: Optional[Union[ScraperConfig, Dict[str, Any], str]] = None,
 ) -> Dict[str, List[Dict[str, Any]]]:
     """
@@ -315,11 +350,12 @@ async def crawl_url(
     if _crawl_limit <= 0:
         return {"results": results, "failed_urls": failed_urls}
 
-    if async_playwright is None:
+    _fetch_mode = (fetch_mode or cfg.fetch_mode or "auto").lower()
+    if _fetch_mode == "browser" and async_playwright is None:
         raise ImportError(
             "Playwright is not installed. Please install it using:\n"
-            "pip install pytest-playwright\n"
-            "playwright install"
+            "pip install llm-reader[browser]\n"
+            "playwright install chromium"
         )
 
     base_host = (urlsplit(normalized_base).hostname or "").lower()
@@ -332,13 +368,36 @@ async def crawl_url(
     playwright = None
     browser = None
     context = None
+    browser_lock = asyncio.Lock()
     semaphore = asyncio.Semaphore(_max_concurrency)
 
+    async def get_context():
+        nonlocal playwright, browser, context
+        if context is not None:
+            return context
+        async with browser_lock:
+            if context is not None:
+                return context
+            if async_playwright is None:
+                raise ImportError(
+                    "Playwright is not installed. Please install it using:\n"
+                    "pip install llm-reader[browser]\n"
+                    "playwright install chromium"
+                )
+            launch_kwargs, context_kwargs = build_browser_kwargs(cfg, user_agent=user_agent, proxy=proxy)
+            playwright = await async_playwright().start()
+            resolved_cdp = cdp_url or cfg.cdp_url
+            if resolved_cdp:
+                browser = await playwright.chromium.connect_over_cdp(resolved_cdp)
+                context = browser.contexts[0] if browser.contexts else await browser.new_context(**context_kwargs)
+            else:
+                browser = await playwright.chromium.launch(**launch_kwargs)
+                context = await browser.new_context(**context_kwargs)
+            return context
+
     try:
-        launch_kwargs, context_kwargs = build_browser_kwargs(cfg, user_agent=user_agent, proxy=proxy)
-        playwright = await async_playwright().start()
-        browser = await playwright.chromium.launch(**launch_kwargs)
-        context = await browser.new_context(**context_kwargs)
+        if _fetch_mode == "browser":
+            await get_context()
 
         for depth in range(_max_depth + 1):
             if not frontier or len(results) >= _crawl_limit:
@@ -356,11 +415,13 @@ async def crawl_url(
 
                 tasks = [
                     _fetch_and_process_with_retries(
-                        context=context,
+                        get_context=get_context,
                         semaphore=semaphore,
                         url=u,
                         depth=depth,
                         cfg=cfg,
+                        fetch_mode=_fetch_mode,
+                        proxy=proxy,
                         wait=wait,
                         html_parser=html_parser,
                         keep_images=keep_images,
@@ -374,6 +435,7 @@ async def crawl_url(
                         extract=extract,
                         remove_header_footer=remove_header_footer,
                         max_characters=max_characters,
+                        output_format=output_format,
                         max_retries=_max_retries,
                         retry_backoff=_retry_backoff,
                         request_delay=_request_delay,

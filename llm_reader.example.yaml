@@ -6,7 +6,7 @@
 # 1. Proxy Configuration
 # -----------------------------------------------------------------
 # Supports residential, mobile, ISP, or datacenter proxies.
-# Alternatively, set LLM_READER_PROXY="http://user:pass@host:port" in your environment.
+# Alternatively, set LLM_READER_PROXY or comma-separated LLM_READER_PROXIES in your environment.
 proxy:
   # Connection format 1 (Recommended): standard URL string
   # url: "http://login:password@11.55.11.0:49353"
@@ -16,6 +16,21 @@ proxy:
   username: "login"
   password: "password"
   bypass: "localhost,127.0.0.1"
+  # Optional proxy list for automatic rotation:
+  # proxies:
+  #   - "http://login:password@11.55.11.0:49353"
+  #   - "http://login:password@11.55.11.1:49353"
+  # proxy_rotation: "round_robin"  # "round_robin" | "random"
+
+# -----------------------------------------------------------------
+# 2. Fetch Strategy & Remote Browser (See BROWSER_OPTIONS.md)
+# -----------------------------------------------------------------
+fetch:
+  fetch_mode: "auto"         # "auto" (HTTP first -> browser fallback) | "http" | "browser"
+  browser_backend: "local"   # "local" | "patchright" | "cdp"
+  cdp_url: null              # Optional remote CDP WebSocket URL (or LLM_READER_CDP_URL)
+  impersonate: "chrome"      # Browser TLS fingerprint for fast HTTP path
+  http_timeout: 15.0         # Seconds for HTTP fast path
 
 # -----------------------------------------------------------------
 # 2. Browser & Anti-Bot Fingerprint
@@ -53,6 +68,9 @@ navigation:
 # 5. Content Pre-Processing & Token Optimization
 # -----------------------------------------------------------------
 content:
+  output_format: "text"    # "text" (layout-preserving) or "markdown"
+  markdown_citations: false # Convert inline links to [1] + References in markdown mode
+  sanitize_for_llm: true   # Strip hidden prompt-injection elements & zero-width chars
   keep_images: true
   remove_svg_image: true
   remove_gif_image: true

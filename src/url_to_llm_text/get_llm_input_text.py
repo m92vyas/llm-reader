@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Comment
 import re
 from urllib.parse import urljoin
 from typing import Optional, Union, Dict, Any, List, Tuple
@@ -17,6 +17,134 @@ try:
 except ImportError:
     def get_text(html_str: str) -> str:
         return BeautifulSoup(html_str, "html.parser").get_text()
+
+try:
+    from markdownify import markdownify as _markdownify
+except ImportError:
+    _markdownify = None
+
+
+_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
+_HIDDEN_STYLE_RE = re.compile(
+    r"(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?\s*(?:;|$)|font-size\s*:\s*0(?:px|pt|em|rem)?\s*(?:;|$))",
+    re.IGNORECASE,
+)
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)")
+
+
+def extract_title(page_source: str, html_parser: str = "lxml") -> str:
+    """Extract the <title> text from HTML if present."""
+    if not page_source:
+        return ""
+    try:
+        soup = BeautifulSoup(page_source, html_parser)
+        if soup.title and soup.title.string:
+            return soup.title.string.strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _sanitize_soup_for_llm(soup: BeautifulSoup) -> None:
+    """
+    Remove hidden HTML elements and comments that could hide prompt-injection
+    text from human readers while exposing it to LLMs.
+
+    Inspired by Scrapling's `_sanitize_for_ai` approach.
+    """
+    for comment in soup.find_all(string=lambda text: isinstance(text, Comment)):
+        comment.extract()
+
+    for tag in soup.find_all(["template", "noscript"]):
+        tag.extract()
+
+    for tag in soup.find_all(attrs={"hidden": True}):
+        tag.extract()
+
+    for tag in soup.find_all(attrs={"aria-hidden": lambda v: isinstance(v, str) and v.lower() == "true"}):
+        tag.extract()
+
+    for tag in soup.find_all(style=True):
+        style_val = tag.get("style") or ""
+        if isinstance(style_val, str) and _HIDDEN_STYLE_RE.search(style_val):
+            tag.extract()
+
+
+def _strip_invisible_unicode(text: str) -> str:
+    """
+    Strip zero-width and directional override Unicode characters.
+
+    Inspired by Scrapling's `_sanitize_for_ai` approach.
+    """
+    if not text:
+        return text
+    return _ZERO_WIDTH_RE.sub("", text)
+
+
+def _convert_links_to_citations(markdown_text: str) -> str:
+    """
+    Convert inline [label](url) links into numbered [n] citations + ## References.
+
+    Inspired by Crawl4AI's `markdown_with_citations` format.
+    """
+    refs: List[str] = []
+    seen: Dict[str, int] = {}
+
+    def _replace(match: re.Match) -> str:
+        label = match.group(1)
+        href = match.group(2)
+        if href not in seen:
+            seen[href] = len(refs) + 1
+            refs.append(href)
+        idx = seen[href]
+        return f"{label} [{idx}]"
+
+    body = _MD_LINK_RE.sub(_replace, markdown_text)
+    if not refs:
+        return body
+    ref_lines = ["", "## References", ""]
+    for i, href in enumerate(refs, start=1):
+        ref_lines.append(f"[{i}] {href}")
+    return body.rstrip() + "\n" + "\n".join(ref_lines)
+
+
+def _render_markdown(
+    soup: BeautifulSoup,
+    base_url: str,
+    keep_images: bool,
+    remove_image_types: List[str],
+    keep_links: bool,
+    citations: bool = False,
+) -> str:
+    """Render a cleaned BeautifulSoup tree into clean LLM-ready Markdown."""
+    # Normalize image src & filter unwanted image types before markdownify
+    for image in soup.find_all("img"):
+        if not keep_images:
+            image.decompose()
+            continue
+        image_link = extract_best_image_url(image)
+        if not image_link or any(t in image_link.lower() for t in remove_image_types):
+            image.decompose()
+            continue
+        image["src"] = urljoin(base_url, image_link)
+
+    for link in soup.find_all("a", href=True):
+        if not keep_links:
+            link.replace_with(link.get_text(" ", strip=True))
+        else:
+            link["href"] = urljoin(base_url, link["href"])
+
+    target_html = str(soup.find("body") or soup)
+    if _markdownify is not None:
+        md = _markdownify(target_html, heading_style="ATX", bullets="-")
+    else:
+        md = get_text(target_html)
+
+    # Collapse excessive blank lines
+    md = re.sub(r"\n{3,}", "\n\n", md).strip()
+    if citations and keep_links:
+        md = _convert_links_to_citations(md)
+    return md
 
 
 def extract_best_image_url(image_tag) -> Optional[str]:
@@ -70,6 +198,9 @@ async def get_processed_text_and_links(
     extract: Optional[bool] = None,
     remove_header_footer: Optional[bool] = None,
     max_characters: Optional[int] = None,
+    output_format: Optional[str] = None,
+    markdown_citations: Optional[bool] = None,
+    sanitize_for_llm: Optional[bool] = None,
     config: Optional[Union[ScraperConfig, Dict[str, Any], str]] = None
 ) -> Tuple[str, List[str]]:
     """
@@ -91,6 +222,9 @@ async def get_processed_text_and_links(
         extract=extract,
         remove_header_footer=remove_header_footer,
         max_characters=max_characters,
+        output_format=output_format,
+        markdown_citations=markdown_citations,
+        sanitize_for_llm=sanitize_for_llm,
         config=config,
         collect_links=True,
     )
@@ -111,6 +245,9 @@ async def get_processed_text(
     extract: Optional[bool] = None,
     remove_header_footer: Optional[bool] = None,
     max_characters: Optional[int] = None,
+    output_format: Optional[str] = None,
+    markdown_citations: Optional[bool] = None,
+    sanitize_for_llm: Optional[bool] = None,
     config: Optional[Union[ScraperConfig, Dict[str, Any], str]] = None
 ) -> str:
     """
@@ -152,6 +289,9 @@ async def get_processed_text(
         extract=extract,
         remove_header_footer=remove_header_footer,
         max_characters=max_characters,
+        output_format=output_format,
+        markdown_citations=markdown_citations,
+        sanitize_for_llm=sanitize_for_llm,
         config=config,
         collect_links=False,
     )
@@ -173,6 +313,9 @@ async def _process_html(
     extract: Optional[bool] = None,
     remove_header_footer: Optional[bool] = None,
     max_characters: Optional[int] = None,
+    output_format: Optional[str] = None,
+    markdown_citations: Optional[bool] = None,
+    sanitize_for_llm: Optional[bool] = None,
     config: Optional[Union[ScraperConfig, Dict[str, Any], str]] = None,
     collect_links: bool = False,
 ) -> Tuple[str, List[str]]:
@@ -193,12 +336,18 @@ async def _process_html(
         _remove_tags = remove_tags if remove_tags is not None else list(cfg.remove_tags)
         _extract = extract if extract is not None else cfg.extract
         _max_chars = max_characters if max_characters is not None else cfg.max_characters
+        _output_format = (output_format if output_format is not None else cfg.output_format or "text").lower()
+        _md_citations = markdown_citations if markdown_citations is not None else cfg.markdown_citations
+        _sanitize = sanitize_for_llm if sanitize_for_llm is not None else cfg.sanitize_for_llm
 
         try:
             soup = BeautifulSoup(page_source, parser)
         except Exception as e:
             print("Error in BeautifulSoup: ", str(e))
             soup = BeautifulSoup("", "html.parser")
+
+        if _sanitize:
+            _sanitize_soup_for_llm(soup)
 
         # ------- Remove tags ----------
         tags_to_remove = []
@@ -226,6 +375,27 @@ async def _process_html(
             remove_image_type.append(".gif")
         remove_image_type.extend(_remove_img_types)
         remove_image_type = list(set(remove_image_type))
+
+        if _output_format == "markdown":
+            if collect_links:
+                for link in soup.find_all("a", href=True):
+                    try:
+                        discovered_links.append(urljoin(base_url, link["href"]))
+                    except Exception:
+                        continue
+            text = _render_markdown(
+                soup=soup,
+                base_url=base_url,
+                keep_images=_keep_images,
+                remove_image_types=remove_image_type,
+                keep_links=_keep_links,
+                citations=_md_citations,
+            )
+            if _sanitize:
+                text = _strip_invisible_unicode(text)
+            if _max_chars is not None and _max_chars > 0:
+                text = text[:_max_chars]
+            return text, discovered_links
 
         for image in soup.find_all("img"):
             try:
@@ -365,6 +535,9 @@ async def _process_html(
                             text = text + "\n" + get_text(tail_txt)
                 else:
                     text = soup.get_text()
+
+        if _sanitize:
+            text = _strip_invisible_unicode(text)
 
         # Optional truncation if configured (> 0)
         if _max_chars is not None and _max_chars > 0:

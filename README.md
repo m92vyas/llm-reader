@@ -8,32 +8,20 @@ You can also refer to my other repo [AI-web_scraper](https://github.com/m92vyas/
 
 ---
 
-### Free Tools:
-
-[URL to Markdown](https://parseextract.com/url-to-markdown) (for direct URL to markdown conversion using bookmarklet)
-
-[HTML to Markdown](https://parseextract.com/html-to-markdown) (if you have HTML file/text)
-
----
-
-### Update for Old Users:
-
-We have switched from Selenium to Playwright for concurrent web scraping support. Kindly install the required playwright dependencies as given below.
-
----
 ### Install:
-```python
-# install llm-reader
+```bash
+# Install llm-reader
 pip install git+https://github.com/m92vyas/llm-reader.git
 
-# install playwright dependencies. we are using playwright for async/concurrent web scraping support.
-playwright install  # to download browser.
-playwright install-deps
+# Optional: download Chromium for local browser fallback (for JS-heavy / SPA websites)
+playwright install chromium
 ```
+
+> **Note on Browser Options, RAM & Concurrency:** `llm-reader` uses fast HTTP-first fetching by default (`fetch_mode="auto"`) and only falls back to a browser when a page requires JavaScript rendering or triggers a bot challenge. To learn how local browsers affect RAM/concurrency and how to connect remote CDP or paid headless browser APIs without installing Chromium locally, see the **[Browser Options & Concurrency Guide](BROWSER_OPTIONS.md)**.
 
 ### Import:
 ```python
-from url_to_llm_text import url_to_llm_text
+from url_to_llm_text import url_to_llm_text, read_url
 from url_to_llm_text.get_html_text import get_page_source   # you can also use your own code or other services to get the page source
 from url_to_llm_text.get_llm_input_text import get_processed_text   # pass html source text to get llm ready text
 from url_to_llm_text.config import ScraperConfig, load_config
@@ -44,13 +32,18 @@ from url_to_llm_text.config import ScraperConfig, load_config
 ```python
 url = <url_to_scrape>
 
-# Option 1: One-liner function
+# Option 1: One-liner function (returns clean text, or pass output_format="markdown")
 llm_text = await url_to_llm_text(url)
 print(llm_text)
 
-# Option 2: Separate HTML fetch and text processing
+# Option 2: Structured result with title, text, markdown, links, status_code & fetch_method
+result = await read_url(url)
+print(result.title, result.fetch_method)
+print(result.markdown)
+
+# Option 3: Separate HTML fetch and text processing
 page_source = await get_page_source(url)
-llm_text = await get_processed_text(page_source, url)
+llm_text = await get_processed_text(page_source, url, output_format="markdown")
 print(llm_text)
 ```
 
@@ -291,6 +284,14 @@ This project is open-source and available under the MIT License.
 
 ---
 
+### Free Tools:
+
+[URL to Markdown](https://parseextract.com/url-to-markdown) (for direct URL to markdown conversion using bookmarklet)
+
+[HTML to Markdown](https://parseextract.com/html-to-markdown) (if you have HTML file/text)
+
+---
+
 ### If you need OCR, Data Extraction, Table Extraction Solution:
 Try out [ParseExtract](https://parseextract.com). Pay-As-you-Go Pricing, No Expiry, Accurate.
 
@@ -315,4 +316,4 @@ or the [Offline Desktop App](https://parseextract.com/offline-table-extractor)
 - Try out the [Table Extractor Free Tool](https://parseextract.com/table-extraction-free) or the [Offline Desktop App](https://parseextract.com/offline-table-extractor)
 - Open any issues or feature request.
 - Also try out the other repo [AI-web_scraper](https://github.com/m92vyas/AI-web_scraper) and leave a Star there if you find it useful.
-- Found this repo useful? You can do a one time sponsor [here](https://checkout.dodopayments.com/buy/pdt_HpJcB5tvN3euViX9c4v7M?quantity=1).
+- Found this repo useful? You can contact for sponsoring the repo or individuals can do a one time sponsor [here](https://checkout.dodopayments.com/buy/pdt_HpJcB5tvN3euViX9c4v7M?quantity=1).
