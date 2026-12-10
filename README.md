@@ -27,10 +27,49 @@ playwright install chromium
 
 > **Note on Browser Options, RAM & Concurrency:** `llm-reader` uses fast HTTP-first fetching by default (`fetch_mode="auto"`) and only falls back to a browser when a page requires JavaScript rendering or triggers a bot challenge. To learn how local browsers affect RAM/concurrency and how to connect remote CDP or paid headless browser APIs without installing Chromium locally, see the **[Browser Options & Concurrency Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/BROWSER_OPTIONS.md)**.
 
+---
+
+### MCP Server (Claude Desktop, Cursor, Windsurf, Antigravity, Claude Code):
+Run `llm-reader-ai` as a **stateless Model Context Protocol (MCP)** server with two agent-ready tools (`read_url` and `crawl_site`) via `uvx`:
+
+```bash
+# Run directly over stdio (no manual install needed)
+uvx llm-reader-ai mcp
+```
+
+Add to **Claude Desktop / Cursor / Windsurf / Antigravity** (`mcpServers` config):
+```json
+{
+  "mcpServers": {
+    "llm-reader": {
+      "command": "uvx",
+      "args": ["llm-reader-ai", "mcp"]
+    }
+  }
+}
+```
+
+Or add to **Claude Code** in one command:
+```bash
+claude mcp add llm-reader -- uvx llm-reader-ai mcp
+```
+
+**Exposed MCP Tools:**
+- `read_url`: Fetch a single URL into clean, token-efficient Markdown (default `max_characters=25000`, `fetch_mode="auto"`, `remove_header_footer=True`, read-only annotated, SSRF-protected, TTL-cached).
+- `crawl_site`: BFS-crawl documentation or multi-page sites (`crawl_limit=10`, `max_depth=2`, `include_path` / `exclude_path` filters, `max_total_characters=60000`).
+
+> **Note:** `uvx` runs HTTP-first fetching out of the box without installing Chromium. For JS-heavy SPAs that require a local browser, run `uvx --with playwright playwright install chromium` once (or install `llm-reader-ai` locally with `playwright install chromium`). For remote/Docker MCP hosting, pass `--transport streamable-http --host 0.0.0.0 --port 8000`.
+>
+> An Agent Skill file is also included at [`agent-skill/SKILL.md`](agent-skill/SKILL.md).
+
+---
+
 ### Self-Hosted Server:
 Run `llm-reader` as a lightweight, single-process FastAPI + Uvicorn API (drop-in Jina Reader `/r/{url}` & Firecrawl-style `/read`, `/crawl`, `/crawl/stream`, `/health`) with lazy browser pooling, SSRF protection, and optional in-memory or SQLite TTL caching.
 
 See the full **[Self-Hosted Server Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/SERVER.md)** for Docker setup, API reference, security options, and worker/browser/CPU sizing recommendations.
+
+---
 
 ### Import:
 ```python

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.m92vyas/llm-reader-ai",
+  "description": "Convert any webpage URL or documentation site into clean, LLM-ready Markdown or text with HTTP-first fetching and automatic browser fallback.",
+  "repository": {
+    "url": "https://github.com/m92vyas/llm-reader",
+    "source": "github"
+  },
+  "version": "1.2.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "llm-reader-ai",
+      "version": "1.2.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp",
+          "isRequired": true,
+          "description": "Start the llm-reader MCP server over stdio."
+        }
+      ]
+    }
+  ]
+}

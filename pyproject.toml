@@ -12,7 +12,7 @@ license-files = ["LICENSE"]
 authors = [
     {name = "Maharishi Vyas", email = "maharishi92vyas@gmail.com"}
 ]
-keywords = ["llm", "web-scraping", "markdown", "html-to-text", "ai", "rag"]
+keywords = ["llm", "web-scraping", "markdown", "html-to-text", "ai", "rag", "mcp"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
@@ -36,6 +36,7 @@ dependencies = [
     "curl_cffi>=0.7.0",
     "markdownify>=0.13.0",
     "playwright>=1.45.0",
+    "mcp>=1.26.0,<2.0.0",
 ]
 
 [project.optional-dependencies]
@@ -53,6 +54,8 @@ all = [
 ]
 
 [project.scripts]
+llm-reader-ai = "url_to_llm_text.cli:main"
+llm-reader = "url_to_llm_text.cli:main"
 llm-reader-server = "url_to_llm_text.server:main"
 
 [project.urls]
