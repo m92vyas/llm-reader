@@ -382,7 +382,7 @@ def _select_playwright_engine(backend: str):
         if async_patchright is None:
             raise ImportError(
                 "Patchright is not installed. Install it with:\n"
-                "pip install llm-reader[stealth]\n"
+                'pip install "llm-reader-ai[stealth]"\n'
                 "patchright install chromium"
             )
         return async_patchright, "patchright"
@@ -390,7 +390,7 @@ def _select_playwright_engine(backend: str):
     if async_playwright is None:
         raise ImportError(
             "Playwright is not installed. Install it with:\n"
-            "pip install llm-reader[browser]\n"
+            "pip install llm-reader-ai\n"
             "playwright install chromium"
         )
     return async_playwright, "browser"

@@ -392,7 +392,7 @@ async def crawl_url(
     if _fetch_mode == "browser" and async_playwright is None:
         raise ImportError(
             "Playwright is not installed. Please install it using:\n"
-            "pip install llm-reader[browser]\n"
+            "pip install llm-reader-ai\n"
             "playwright install chromium"
         )
 
@@ -419,7 +419,7 @@ async def crawl_url(
             if async_playwright is None:
                 raise ImportError(
                     "Playwright is not installed. Please install it using:\n"
-                    "pip install llm-reader[browser]\n"
+                    "pip install llm-reader-ai\n"
                     "playwright install chromium"
                 )
             launch_kwargs, context_kwargs = build_browser_kwargs(cfg, user_agent=user_agent, proxy=proxy)

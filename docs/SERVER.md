@@ -6,10 +6,13 @@
 
 ## 1. Quick Start
 
-### Option A: Run Directly with Python (From Git Repo)
+### Option A: Run Directly with Python
 ```bash
-# 1. Install llm-reader with server dependencies
-pip install "llm-reader[server] @ git+https://github.com/m92vyas/llm-reader.git"
+# 1. Install llm-reader-ai with server dependencies from PyPI
+pip install "llm-reader-ai[server]"
+
+# Or install the latest development version from GitHub
+# pip install "llm-reader-ai[server] @ git+https://github.com/m92vyas/llm-reader.git"
 
 # (Optional) Install Chromium if you want local JS/SPA browser fallback
 playwright install chromium
@@ -145,7 +148,7 @@ Each line is one JSON object with `"type": "page" | "error" | "done"`.
 * **`fetch_mode="auto"` (default):** Best balance. Uses fast `curl_cffi` HTTP first (~50–200 ms, ~5 MB RAM) and only wakes the lazy Chromium `BrowserManager` on bot challenges (`401`/`403`/`429`/`503`) or empty SPA shells.
 * **`fetch_mode="http"`:** Never launches Chromium. Ideal for `INSTALL_BROWSER=false` slim Docker builds and high-concurrency static scraping.
 * **`fetch_mode="browser"`:** Always uses the shared `BrowserManager`. Use for known client-rendered React/Next/Vue SPAs or pages needing scroll/wait.
-* **Stealth (`browser_backend="patchright"`):** Uses the same lazy-initialized `BrowserManager` with Patchright when `llm-reader[stealth]` is installed.
+* **Stealth (`browser_backend="patchright"`):** Uses the same lazy-initialized `BrowserManager` with Patchright when `llm-reader-ai[stealth]` is installed.
 * **External/Paid Remote Browser (`LLM_READER_CDP_URL`):** Connects `BrowserManager` to an external browser (e.g., Browserless or your own remote Chromium container) so the `llm-reader` server stays under ~150 MB RAM.
 
 ---

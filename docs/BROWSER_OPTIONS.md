@@ -71,7 +71,8 @@ playwright install chromium
 ### Option B: Local Stealth Browser Fork
 For stricter bot-detection checks when running locally, you can install the stealth extra (`browser_backend="patchright"`):
 ```bash
-pip install "llm-reader[stealth] @ git+https://github.com/m92vyas/llm-reader.git"
+pip install "llm-reader-ai[stealth]"
+# Or from GitHub: pip install "llm-reader-ai[stealth] @ git+https://github.com/m92vyas/llm-reader.git"
 patchright install chromium
 ```
 *(Works with `use_shared_browser=True` and the server's shared `BrowserManager` too.)*
