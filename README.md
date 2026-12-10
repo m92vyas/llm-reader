@@ -1,5 +1,7 @@
 # Webpage to LLM Ready Input Text
 
+[![PyPI version](https://img.shields.io/pypi/v/llm-reader-ai.svg)](https://pypi.org/project/llm-reader-ai/)
+
 Pre-processing webpage before giving it as input to the LLM improves extraction/scraping accuracy especially if you want to extract website and image links, tables required for most scraping operations like scraping an e-commerce website.
 
 Use this library to turn any webpage/url to LLM friendly text. Fully open source alternative to firecrawl and jina reader api.
@@ -10,22 +12,25 @@ You can also refer to my other repo [AI-web_scraper](https://github.com/m92vyas/
 
 ### Install:
 ```bash
-# Install llm-reader
-pip install git+https://github.com/m92vyas/llm-reader.git
+# Install llm-reader-ai from PyPI
+pip install llm-reader-ai
 
 # Or install with the self-hosted FastAPI server extras
-pip install "llm-reader[server] @ git+https://github.com/m92vyas/llm-reader.git"
+pip install "llm-reader-ai[server]"
+
+# Or install the latest development version from GitHub
+# pip install git+https://github.com/m92vyas/llm-reader.git
 
 # Optional: download Chromium for local browser fallback (for JS-heavy / SPA websites)
 playwright install chromium
 ```
 
-> **Note on Browser Options, RAM & Concurrency:** `llm-reader` uses fast HTTP-first fetching by default (`fetch_mode="auto"`) and only falls back to a browser when a page requires JavaScript rendering or triggers a bot challenge. To learn how local browsers affect RAM/concurrency and how to connect remote CDP or paid headless browser APIs without installing Chromium locally, see the **[Browser Options & Concurrency Guide](docs/BROWSER_OPTIONS.md)**.
+> **Note on Browser Options, RAM & Concurrency:** `llm-reader` uses fast HTTP-first fetching by default (`fetch_mode="auto"`) and only falls back to a browser when a page requires JavaScript rendering or triggers a bot challenge. To learn how local browsers affect RAM/concurrency and how to connect remote CDP or paid headless browser APIs without installing Chromium locally, see the **[Browser Options & Concurrency Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/BROWSER_OPTIONS.md)**.
 
 ### Self-Hosted Server:
 Run `llm-reader` as a lightweight, single-process FastAPI + Uvicorn API (drop-in Jina Reader `/r/{url}` & Firecrawl-style `/read`, `/crawl`, `/crawl/stream`, `/health`) with lazy browser pooling, SSRF protection, and optional in-memory or SQLite TTL caching.
 
-See the full **[Self-Hosted Server Guide](docs/SERVER.md)** for Docker setup, API reference, security options, and worker/browser/CPU sizing recommendations.
+See the full **[Self-Hosted Server Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/SERVER.md)** for Docker setup, API reference, security options, and worker/browser/CPU sizing recommendations.
 
 ### Import:
 ```python
@@ -176,11 +181,11 @@ Output
 ---
 
 ### Documentation:
-See the **[Full Documentation & Parameter Reference](docs/DOCUMENTATION.md)** for all web scraping, HTML cleaning, configuration, and API parameters, as well as links to:
-- [Browser Options & Concurrency Guide](docs/BROWSER_OPTIONS.md)
-- [Website Crawling Guide](docs/CRAWLING.md)
-- [Self-Hosted Server Guide](docs/SERVER.md)
-- [Cost-Effective Scraping Alternatives](docs/Cheaper_Alternative.md)
+See the **[Full Documentation & Parameter Reference](https://github.com/m92vyas/llm-reader/blob/main/docs/DOCUMENTATION.md)** for all web scraping, HTML cleaning, configuration, and API parameters, as well as links to:
+- [Browser Options & Concurrency Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/BROWSER_OPTIONS.md)
+- [Website Crawling Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/CRAWLING.md)
+- [Self-Hosted Server Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/SERVER.md)
+- [Cost-Effective Scraping Alternatives](https://github.com/m92vyas/llm-reader/blob/main/docs/Cheaper_Alternative.md)
 
 ---
 
@@ -190,7 +195,7 @@ See the **[Full Documentation & Parameter Reference](docs/DOCUMENTATION.md)** fo
   <tr>
     <td width="20%" align="center" valign="middle">
       <a href="https://proxy-seller.com/?partner=E031794D853648C8">
-        <img src="assets/sponsors/proxy-seller.png" alt="Proxy-Seller" width="120">
+        <img src="https://raw.githubusercontent.com/m92vyas/llm-reader/main/assets/sponsors/proxy-seller.png" alt="Proxy-Seller" width="120">
       </a>
     </td>
     <td width="80%" valign="middle">
@@ -205,14 +210,14 @@ See the **[Full Documentation & Parameter Reference](docs/DOCUMENTATION.md)** fo
   <tr>
     <td width="20%" align="center" valign="middle">
       <a href="https://byteful.com/?utm_source=github&utm_medium=github-sponsor&utm_campaign=llm_reader_github_sponsorship">
-        <img src="assets/sponsors/byteful.png" alt="Byteful" width="140">
+        <img src="https://raw.githubusercontent.com/m92vyas/llm-reader/main/assets/sponsors/byteful.png" alt="Byteful" width="140">
       </a>
     </td>
     <td width="80%" valign="middle">
       <strong>Byteful</strong>
       <p>
         <a href="https://byteful.com/?utm_source=github&utm_medium=github-sponsor&utm_campaign=llm_reader_github_sponsorship">
-          <img src="assets/sponsors/byteful-wide.png" alt="Byteful Banner" width="400">
+          <img src="https://raw.githubusercontent.com/m92vyas/llm-reader/main/assets/sponsors/byteful-wide.png" alt="Byteful Banner" width="400">
         </a>
       </p>
       <p>
@@ -278,7 +283,7 @@ content:
 
 - You can also replace `get_page_source` with any paid scraping API (e.g. [Scrappey](https://scrappey.com/?ref=rishi)) if you prefer API-based unblocking, and pass the HTML to `get_processed_text`.
 
-- You can use [this guide](docs/Cheaper_Alternative.md) to get an pay as you go option compared to subscription based solutions like Firecrawl.
+- You can use [this guide](https://github.com/m92vyas/llm-reader/blob/main/docs/Cheaper_Alternative.md) to get an pay as you go option compared to subscription based solutions like Firecrawl.
 
 - You can save in your subscription cost and also in downstream LLM usage cost.
 
@@ -287,7 +292,7 @@ content:
 ### Website Crawling:
 `llm-reader` also supports full website crawling via `crawl_url` with BFS depth/limit controls, keyword & regex URL filtering, shared-browser concurrency, retries, proxy support, and failed-URL reporting.
 
-See the full [Crawling Guide & Parameter Reference](docs/CRAWLING.md) for usage examples and all available options.
+See the full [Crawling Guide & Parameter Reference](https://github.com/m92vyas/llm-reader/blob/main/docs/CRAWLING.md) for usage examples and all available options.
 
 ---
 
