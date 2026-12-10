@@ -1,6 +1,6 @@
 # Self-Hosted Server Guide
 
-`llm-reader` includes a lightweight, single-process **FastAPI + Uvicorn** server designed for low memory footprint, low latency, and simple self-hosting—no `supervisord`, no Redis, and no multi-GB container overhead.
+`llm-reader` includes a lightweight, single-process **FastAPI + Uvicorn** server designed for low memory footprint, low latency, and simple self-hosting, no `supervisord`, no Redis, and no multi-GB container overhead.
 
 ---
 
@@ -9,7 +9,7 @@
 ### Option A: Run Directly with Python (From Git Repo)
 ```bash
 # 1. Install llm-reader with server dependencies
-pip install "git+https://github.com/m92vyas/llm-reader.git#egg=llm-reader[server]"
+pip install "llm-reader[server] @ git+https://github.com/m92vyas/llm-reader.git"
 
 # (Optional) Install Chromium if you want local JS/SPA browser fallback
 playwright install chromium

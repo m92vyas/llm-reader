@@ -16,7 +16,7 @@ try:
 except ImportError as exc:  # pragma: no cover
     raise ImportError(
         "FastAPI is not installed. Install server dependencies with:\n"
-        'pip install "git+https://github.com/m92vyas/llm-reader.git#egg=llm-reader[server]"'
+        'pip install "llm-reader[server] @ git+https://github.com/m92vyas/llm-reader.git"'
     ) from exc
 
 from url_to_llm_text.config import ScraperConfig, load_config

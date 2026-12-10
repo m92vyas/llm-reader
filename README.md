@@ -14,7 +14,7 @@ You can also refer to my other repo [AI-web_scraper](https://github.com/m92vyas/
 pip install git+https://github.com/m92vyas/llm-reader.git
 
 # Or install with the self-hosted FastAPI server extras
-pip install "git+https://github.com/m92vyas/llm-reader.git#egg=llm-reader[server]"
+pip install "llm-reader[server] @ git+https://github.com/m92vyas/llm-reader.git"
 
 # Optional: download Chromium for local browser fallback (for JS-heavy / SPA websites)
 playwright install chromium
