@@ -71,6 +71,20 @@ See the full **[Self-Hosted Server Guide](https://github.com/m92vyas/llm-reader/
 
 ---
 
+### Command Line Interface (CLI):
+Use `llm-reader` (or `llm-reader-ai`) directly from your terminal to read URLs, crawl websites, set up browsers (lazy shared vs. on-demand Playwright), manage configs, or launch the HTTP/MCP servers:
+
+```bash
+llm-reader browser setup                # Install Playwright Chromium binary
+llm-reader read https://example.com       # Read a URL to clean Markdown
+llm-reader crawl https://example.com      # BFS-crawl a site
+llm-reader server --port 8000             # Start the FastAPI server
+```
+
+See the full **[Command Line Interface (CLI) Guide](docs/CLI.md)** for all commands, browser/proxy options, and parameters.
+
+---
+
 ### Import:
 ```python
 from url_to_llm_text import url_to_llm_text, read_url
@@ -221,6 +235,7 @@ Output
 
 ### Documentation:
 See the **[Full Documentation & Parameter Reference](https://github.com/m92vyas/llm-reader/blob/main/docs/DOCUMENTATION.md)** for all web scraping, HTML cleaning, configuration, and API parameters, as well as links to:
+- [Command Line Interface (CLI) Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/CLI.md)
 - [Browser Options & Concurrency Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/BROWSER_OPTIONS.md)
 - [Website Crawling Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/CRAWLING.md)
 - [Self-Hosted Server Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/SERVER.md)

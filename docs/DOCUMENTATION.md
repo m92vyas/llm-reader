@@ -9,6 +9,7 @@ Welcome to the central documentation for **`llm-reader`** (`url_to_llm_text`). U
 | Guide | Description |
 | :--- | :--- |
 | **[README](../README.md)** | Installation, quick start, end-to-end LLM extraction example, and proxy setup |
+| **[Command Line Interface (CLI)](CLI.md)** | `read`, `crawl`, `browser setup`/`status`, `config init`/`show`, `server`, and `mcp` CLI commands and flags |
 | **[Browser Options & Concurrency](BROWSER_OPTIONS.md)** | `fetch_mode` (`auto` / `http` / `browser`), local Playwright/Patchright, remote CDP, custom `html_fetcher`, RAM & concurrency sizing |
 | **[Website Crawling Guide](CRAWLING.md)** | Multi-page BFS crawling with `crawl_url`, depth/limit controls, keyword & regex filters, retries, and concurrency |
 | **[Self-Hosted Server Guide](SERVER.md)** | FastAPI + Uvicorn server, Docker setup, `/read`, `/r/{url}`, `/crawl`, `/crawl/stream`, `/health` endpoints, caching, and SSRF protection |
