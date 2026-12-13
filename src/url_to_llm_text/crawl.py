@@ -12,15 +12,23 @@ try:
 except ImportError:
     async_playwright = None
 
-from url_to_llm_text.config import ScraperConfig, load_config
+from url_to_llm_text.config import (
+    ScraperConfig,
+    load_config,
+    resolve_external_fetch_mode,
+    resolve_html_fetcher,
+)
 from url_to_llm_text.get_html_text import (
     BrowserManager,
+    _call_custom_fetcher,
     build_browser_kwargs,
     fetch_page_http,
     fetch_page_with_context,
     needs_browser_fallback,
+    should_use_external_fallback,
 )
 from url_to_llm_text.get_llm_input_text import get_processed_text_and_links
+from url_to_llm_text.security import validate_url_ssrf_async
 
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
@@ -150,6 +158,8 @@ async def _fetch_and_process_with_retries(
     request_delay: float,
     browser_manager: Optional[BrowserManager] = None,
     cdp_url: Optional[str] = None,
+    html_fetcher: Optional[Callable[..., Any]] = None,
+    external_fetch_mode: str = "only",
 ) -> Tuple[Optional[Dict[str, Any]], List[str], Optional[Dict[str, Any]]]:
     """
     Fetch a single URL with bounded concurrency, retries/backoff, and HTML processing.
@@ -167,12 +177,69 @@ async def _fetch_and_process_with_retries(
             status_code = None
             error = None
 
-            if fetch_mode in ("auto", "http"):
-                page_source, status_code, error = await fetch_page_http(
-                    url=url,
-                    cfg=cfg,
-                    proxy=proxy,
-                )
+            if html_fetcher is not None and external_fetch_mode == "only":
+                if cfg.block_private_ips:
+                    try:
+                        await validate_url_ssrf_async(url, allow_private=False)
+                    except ValueError as exc:
+                        return None, [], {
+                            "url": url,
+                            "depth": depth,
+                            "status": None,
+                            "error": f"SSRF blocked: {exc}",
+                        }
+                page_source, status_code, _, error = await _call_custom_fetcher(html_fetcher, url)
+            else:
+                if fetch_mode in ("auto", "http"):
+                    page_source, status_code, error = await fetch_page_http(
+                        url=url,
+                        cfg=cfg,
+                        proxy=proxy,
+                    )
+                    if error and error.startswith("SSRF blocked"):
+                        return None, [], {
+                            "url": url,
+                            "depth": depth,
+                            "status": status_code,
+                            "error": error,
+                        }
+                    if fetch_mode == "auto":
+                        need_browser, _ = await asyncio.to_thread(needs_browser_fallback, page_source, status_code)
+                        if error or need_browser:
+                            if browser_manager is not None:
+                                page_source, status_code, _, error = await browser_manager.fetch(
+                                    url=url,
+                                    cfg=cfg,
+                                    wait=wait,
+                                    proxy=proxy,
+                                    cdp_url=cdp_url,
+                                )
+                            else:
+                                ctx = await get_context()
+                                page_source, status_code, error = await fetch_page_with_context(
+                                    context=ctx,
+                                    url=url,
+                                    cfg=cfg,
+                                    wait=wait,
+                                )
+                else:
+                    if browser_manager is not None:
+                        page_source, status_code, _, error = await browser_manager.fetch(
+                            url=url,
+                            cfg=cfg,
+                            wait=wait,
+                            proxy=proxy,
+                            cdp_url=cdp_url,
+                        )
+                    else:
+                        ctx = await get_context()
+                        page_source, status_code, error = await fetch_page_with_context(
+                            context=ctx,
+                            url=url,
+                            cfg=cfg,
+                            wait=wait,
+                        )
+
                 if error and error.startswith("SSRF blocked"):
                     return None, [], {
                         "url": url,
@@ -180,50 +247,16 @@ async def _fetch_and_process_with_retries(
                         "status": status_code,
                         "error": error,
                     }
-                if fetch_mode == "auto":
-                    need_browser, _ = await asyncio.to_thread(needs_browser_fallback, page_source, status_code)
-                    if error or need_browser:
-                        if browser_manager is not None:
-                            page_source, status_code, _, error = await browser_manager.fetch(
-                                url=url,
-                                cfg=cfg,
-                                wait=wait,
-                                proxy=proxy,
-                                cdp_url=cdp_url,
-                            )
-                        else:
-                            ctx = await get_context()
-                            page_source, status_code, error = await fetch_page_with_context(
-                                context=ctx,
-                                url=url,
-                                cfg=cfg,
-                                wait=wait,
-                            )
-            else:
-                if browser_manager is not None:
-                    page_source, status_code, _, error = await browser_manager.fetch(
-                        url=url,
-                        cfg=cfg,
-                        wait=wait,
-                        proxy=proxy,
-                        cdp_url=cdp_url,
-                    )
-                else:
-                    ctx = await get_context()
-                    page_source, status_code, error = await fetch_page_with_context(
-                        context=ctx,
-                        url=url,
-                        cfg=cfg,
-                        wait=wait,
-                    )
 
-            if error and error.startswith("SSRF blocked"):
-                return None, [], {
-                    "url": url,
-                    "depth": depth,
-                    "status": status_code,
-                    "error": error,
-                }
+                if html_fetcher is not None and external_fetch_mode == "fallback":
+                    if await should_use_external_fallback(page_source, status_code, error):
+                        ext_html, ext_status, _, ext_err = await _call_custom_fetcher(html_fetcher, url)
+                        if ext_html or not ext_err:
+                            page_source, status_code, error = ext_html, ext_status, ext_err
+                        else:
+                            page_source = ext_html or page_source
+                            status_code = ext_status or status_code
+                            error = ext_err or error
 
             last_status = status_code
             last_error = error
@@ -340,6 +373,8 @@ async def crawl_url(
     fetch_mode: Optional[str] = None,
     output_format: Optional[str] = None,
     cdp_url: Optional[str] = None,
+    html_fetcher: Optional[Union[str, Callable[..., Any]]] = None,
+    external_fetch_mode: Optional[str] = None,
     config: Optional[Union[ScraperConfig, Dict[str, Any], str]] = None,
     browser_manager: Optional[BrowserManager] = None,
 ) -> Dict[str, List[Dict[str, Any]]]:
@@ -389,7 +424,9 @@ async def crawl_url(
         return {"results": results, "failed_urls": failed_urls}
 
     _fetch_mode = (fetch_mode or cfg.fetch_mode or "auto").lower()
-    if _fetch_mode == "browser" and async_playwright is None:
+    resolved_fetcher = resolve_html_fetcher(cfg, html_fetcher=html_fetcher)
+    ext_mode = resolve_external_fetch_mode(cfg, external_fetch_mode=external_fetch_mode)
+    if _fetch_mode == "browser" and not (resolved_fetcher is not None and ext_mode == "only") and async_playwright is None:
         raise ImportError(
             "Playwright is not installed. Please install it using:\n"
             "pip install llm-reader-ai\n"
@@ -434,7 +471,7 @@ async def crawl_url(
             return context
 
     try:
-        if _fetch_mode == "browser" and browser_manager is None:
+        if _fetch_mode == "browser" and not (resolved_fetcher is not None and ext_mode == "only") and browser_manager is None:
             await get_context()
 
         for depth in range(_max_depth + 1):
@@ -480,6 +517,8 @@ async def crawl_url(
                             request_delay=_request_delay,
                             browser_manager=browser_manager,
                             cdp_url=cdp_url,
+                            html_fetcher=resolved_fetcher,
+                            external_fetch_mode=ext_mode,
                         )
                         return target_url, out, None
                     except Exception as exc:

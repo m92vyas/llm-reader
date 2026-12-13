@@ -34,7 +34,8 @@ async def url_to_llm_text(
     markdown_citations: Optional[bool] = None,
     sanitize_for_llm: Optional[bool] = None,
     cdp_url: Optional[str] = None,
-    html_fetcher: Optional[Callable[..., Any]] = None,
+    html_fetcher: Optional[Union[str, Callable[..., Any]]] = None,
+    external_fetch_mode: Optional[str] = None,
     use_shared_browser: Optional[bool] = None,
     browser_manager: Optional[BrowserManager] = None,
 ) -> str:
@@ -80,6 +81,7 @@ async def url_to_llm_text(
             fetch_mode=fetch_mode,
             cdp_url=cdp_url,
             html_fetcher=html_fetcher,
+            external_fetch_mode=external_fetch_mode,
             use_shared_browser=use_shared_browser,
             browser_manager=browser_manager,
         )
@@ -136,7 +138,8 @@ async def read_url(
     markdown_citations: Optional[bool] = None,
     sanitize_for_llm: Optional[bool] = None,
     cdp_url: Optional[str] = None,
-    html_fetcher: Optional[Callable[..., Any]] = None,
+    html_fetcher: Optional[Union[str, Callable[..., Any]]] = None,
+    external_fetch_mode: Optional[str] = None,
     use_shared_browser: Optional[bool] = None,
     browser_manager: Optional[BrowserManager] = None,
     formats: Optional[Tuple[str, ...]] = None,
@@ -158,6 +161,7 @@ async def read_url(
             fetch_mode=fetch_mode,
             cdp_url=cdp_url,
             html_fetcher=html_fetcher,
+            external_fetch_mode=external_fetch_mode,
             use_shared_browser=use_shared_browser,
             browser_manager=browser_manager,
         )

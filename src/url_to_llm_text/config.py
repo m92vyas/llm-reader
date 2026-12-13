@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: MIT
 
+import importlib
+import importlib.util
 import json
 import os
 import random
+import sys
 import threading
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Union
 from urllib.parse import quote, urlsplit
 
 try:
@@ -180,6 +183,8 @@ class ScraperConfig:
     fetch_mode: str = "auto"         # "auto" (HTTP first -> browser fallback) | "http" | "browser"
     browser_backend: str = "local"   # "local" (playwright) | "patchright" | "cdp"
     cdp_url: Optional[str] = None    # Remote CDP WebSocket URL (or LLM_READER_CDP_URL env var)
+    html_fetcher: Optional[Union[str, Callable[..., Any]]] = None  # Custom fetcher callable or "path/to/file.py:func" / "module:func"
+    external_fetch_mode: str = "only"  # "only" (always use html_fetcher) | "fallback" (try fetch_mode first, then html_fetcher)
     use_shared_browser: bool = False # Reuse a lazy-initialized shared BrowserManager across calls
     browser_concurrency: int = 3     # Max concurrent browser pages when using shared BrowserManager
     browser_max_pages: int = 150     # Recycle shared browser after N pages (0 = never)
@@ -305,3 +310,67 @@ def load_config(config_source: Optional[Union[ScraperConfig, Dict[str, Any], str
             print(f"Warning: Failed to load config from {target_file}: {e}")
 
     return ScraperConfig()
+
+
+def load_html_fetcher(spec: Union[str, Callable[..., Any]]) -> Callable[..., Any]:
+    """
+    Load a custom HTML fetcher from a callable or a `'path/to/file.py:func'` / `'module.path:func'` string.
+    """
+    if callable(spec):
+        return spec
+
+    if not isinstance(spec, str) or ":" not in spec:
+        raise ValueError(
+            "html_fetcher must be a callable or a 'path/to/file.py:function' / 'module.path:function' string."
+        )
+
+    target, func_name = (part.strip() for part in spec.rsplit(":", 1))
+    if not target or not func_name:
+        raise ValueError(f"Invalid html_fetcher spec: {spec!r}. Expected 'target:function_name'.")
+
+    is_file_target = (
+        target.endswith(".py")
+        or os.path.sep in target
+        or "/" in target
+        or os.path.isfile(target)
+    )
+
+    if is_file_target:
+        abs_path = os.path.abspath(target)
+        if not os.path.isfile(abs_path):
+            raise FileNotFoundError(f"Custom html_fetcher file not found: {abs_path}")
+        mod_name = f"_llm_reader_custom_fetcher_{abs(hash(abs_path))}"
+        mod_spec = importlib.util.spec_from_file_location(mod_name, abs_path)
+        if mod_spec is None or mod_spec.loader is None:
+            raise ImportError(f"Could not load Python module from: {abs_path}")
+        mod = importlib.util.module_from_spec(mod_spec)
+        sys.modules[mod_name] = mod
+        mod_spec.loader.exec_module(mod)
+    else:
+        mod = importlib.import_module(target)
+
+    fn = getattr(mod, func_name, None)
+    if fn is None or not callable(fn):
+        raise AttributeError(f"Callable '{func_name}' not found in '{target}'.")
+    return fn
+
+
+def resolve_html_fetcher(
+    cfg: ScraperConfig,
+    html_fetcher: Optional[Union[str, Callable[..., Any]]] = None,
+) -> Optional[Callable[..., Any]]:
+    """Resolve custom HTML fetcher from explicit arg, ScraperConfig, or LLM_READER_HTML_FETCHER env var."""
+    source = html_fetcher if html_fetcher is not None else (cfg.html_fetcher or os.getenv("LLM_READER_HTML_FETCHER"))
+    if source is None or (isinstance(source, str) and not source.strip()):
+        return None
+    return load_html_fetcher(source)
+
+
+def resolve_external_fetch_mode(
+    cfg: ScraperConfig,
+    external_fetch_mode: Optional[str] = None,
+) -> str:
+    """Resolve external fetch mode ('only' or 'fallback') from arg, env, or ScraperConfig."""
+    raw = external_fetch_mode or os.getenv("LLM_READER_EXTERNAL_FETCH_MODE") or cfg.external_fetch_mode or "only"
+    mode = str(raw).strip().lower()
+    return mode if mode in ("only", "fallback") else "only"

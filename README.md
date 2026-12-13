@@ -29,6 +29,36 @@ playwright install chromium
 
 ---
 
+### Import:
+```python
+from url_to_llm_text import url_to_llm_text, read_url
+from url_to_llm_text.get_html_text import get_page_source   # you can also use your own code or other services to get the page source
+from url_to_llm_text.get_llm_input_text import get_processed_text   # pass html source text to get llm ready text
+from url_to_llm_text.config import ScraperConfig, load_config
+```
+
+### Get processed LLM input text:
+
+```python
+url = <url_to_scrape>
+
+# Option 1: One-liner function (returns clean text, or pass output_format="markdown")
+llm_text = await url_to_llm_text(url)
+print(llm_text)
+
+# Option 2: Structured result with title, text, markdown, links, status_code & fetch_method
+result = await read_url(url)
+print(result.title, result.fetch_method)
+print(result.markdown)
+
+# Option 3: Separate HTML fetch and text processing
+page_source = await get_page_source(url)
+llm_text = await get_processed_text(page_source, url, output_format="markdown")
+print(llm_text)
+```
+
+---
+
 ### MCP Server (Claude Desktop, Cursor, Windsurf, Antigravity, Claude Code):
 Run `llm-reader-ai` as a **stateless Model Context Protocol (MCP)** server with two agent-ready tools (`read_url` and `crawl_site`) via `uvx`:
 
@@ -85,37 +115,7 @@ See the full **[Command Line Interface (CLI) Guide](docs/CLI.md)** for all comma
 
 ---
 
-### Import:
-```python
-from url_to_llm_text import url_to_llm_text, read_url
-from url_to_llm_text.get_html_text import get_page_source   # you can also use your own code or other services to get the page source
-from url_to_llm_text.get_llm_input_text import get_processed_text   # pass html source text to get llm ready text
-from url_to_llm_text.config import ScraperConfig, load_config
-```
-
-### Get processed LLM input text:
-
-```python
-url = <url_to_scrape>
-
-# Option 1: One-liner function (returns clean text, or pass output_format="markdown")
-llm_text = await url_to_llm_text(url)
-print(llm_text)
-
-# Option 2: Structured result with title, text, markdown, links, status_code & fetch_method
-result = await read_url(url)
-print(result.title, result.fetch_method)
-print(result.markdown)
-
-# Option 3: Separate HTML fetch and text processing
-page_source = await get_page_source(url)
-llm_text = await get_processed_text(page_source, url, output_format="markdown")
-print(llm_text)
-```
-
----
-
-### Example Usage:
+### Example Usage (Web Scraping/Data Extraction):
 
 suppose we want to scrape the product name, main product page link, image link and price from the url "https://www.ikea.com/in/en/cat/corner-sofas-10671/" using any openai model.
 ```python
@@ -236,7 +236,9 @@ Output
 ### Documentation:
 See the **[Full Documentation & Parameter Reference](https://github.com/m92vyas/llm-reader/blob/main/docs/DOCUMENTATION.md)** for all web scraping, HTML cleaning, configuration, and API parameters, as well as links to:
 - [Command Line Interface (CLI) Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/CLI.md)
+- [Proxy Support & Bandwidth Optimization Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/PROXY.md)
 - [Browser Options & Concurrency Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/BROWSER_OPTIONS.md)
+- [External HTML Fetchers & Hybrid Mode Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/EXTERNAL_FETCHERS.md)
 - [Website Crawling Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/CRAWLING.md)
 - [Self-Hosted Server Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/SERVER.md)
 - [Cost-Effective Scraping Alternatives](https://github.com/m92vyas/llm-reader/blob/main/docs/Cheaper_Alternative.md)
@@ -246,21 +248,6 @@ See the **[Full Documentation & Parameter Reference](https://github.com/m92vyas/
 ### This open-source repository is sponsored by:
 
 <table>
-  <tr>
-    <td width="20%" align="center" valign="middle">
-      <a href="https://proxy-seller.com/?partner=E031794D853648C8">
-        <img src="https://raw.githubusercontent.com/m92vyas/llm-reader/main/assets/sponsors/proxy-seller.png" alt="Proxy-Seller" width="120">
-      </a>
-    </td>
-    <td width="80%" valign="middle">
-      <strong>Proxy-Seller</strong>
-      <p>
-        Proxy-Seller gives you reliable proxy infrastructure for any workflow: private residential, mobile (4G/5G/LTE), ISP, and datacenter IPv4/IPv6 proxies, all with HTTP(S) and SOCKS5 support. Tap into 47M+ residential IPs across 220+ locations, target exactly the country, city, or ISP you need, and count on 99.7% uptime backed by 24/7 support.
-      </p>
-      <p><strong>Get 15% off with promo code LLMREADER.</strong></p>
-      <a href="https://proxy-seller.com/?partner=E031794D853648C8">Visit Proxy-Seller</a>
-    </td>
-  </tr>
   <tr>
     <td width="20%" align="center" valign="middle">
       <a href="https://byteful.com/?utm_source=github&utm_medium=github-sponsor&utm_campaign=llm_reader_github_sponsorship">
@@ -281,65 +268,45 @@ See the **[Full Documentation & Parameter Reference](https://github.com/m92vyas/
       <a href="https://byteful.com/?utm_source=github&utm_medium=github-sponsor&utm_campaign=llm_reader_github_sponsorship">Visit Byteful</a>
     </td>
   </tr>
+  <tr>
+    <td width="20%" align="center" valign="middle">
+      <a href="https://proxy-seller.com/?partner=E031794D853648C8">
+        <img src="https://raw.githubusercontent.com/m92vyas/llm-reader/main/assets/sponsors/proxy-seller.png" alt="Proxy-Seller" width="120">
+      </a>
+    </td>
+    <td width="80%" valign="middle">
+      <strong>Proxy-Seller</strong>
+      <p>
+        Proxy-Seller gives you reliable proxy infrastructure for any workflow: private residential, mobile (4G/5G/LTE), ISP, and datacenter IPv4/IPv6 proxies, all with HTTP(S) and SOCKS5 support. Tap into 47M+ residential IPs across 220+ locations, target exactly the country, city, or ISP you need, and count on 99.7% uptime backed by 24/7 support.
+      </p>
+      <p><strong>Get 15% off with promo code LLMREADER.</strong></p>
+      <a href="https://proxy-seller.com/?partner=E031794D853648C8">Visit Proxy-Seller</a>
+    </td>
+  </tr>
 </table>
+
+#### Individual Sponsors:
+<p>
+  <img src="https://raw.githubusercontent.com/m92vyas/llm-reader/main/assets/sponsors/private-sponsor.png" alt="Private Individual Sponsor" width="48" title="Private Individual Sponsor">&nbsp;&nbsp;
+  <img src="https://raw.githubusercontent.com/m92vyas/llm-reader/main/assets/sponsors/private-sponsor.png" alt="Private Individual Sponsor" width="48" title="Private Individual Sponsor">
+</p>
 
 ---
 
 ### To Scrape and Crawl without getting Blocked:
 
-**Built-in Proxy Support**:
-You can route requests directly through any residential, mobile, ISP, or datacenter proxy. `llm-reader` provides 3 flexible ways to configure proxies and browser settings:
+`llm-reader` gives you two ways to bypass IP blocks, rate limits, and anti-bot challenges while keeping full control over your scraping and LLM token costs:
 
-#### 1. Pass Directly in Code (URL String or Dict):
-```python
-from url_to_llm_text import url_to_llm_text, get_page_source
+1. **Using Proxies (Built-in Proxy Support & Rotation):**
+   Route HTTP and browser requests through any residential, mobile, ISP, or datacenter proxy via Python code (`proxy` parameter), environment variables (`LLM_READER_PROXY` / `LLM_READER_PROXIES`), CLI flags, or `llm_reader.yaml`, with built-in bandwidth savers (`block_media`, `block_fonts`, `block_trackers`) to minimize paid proxy GB usage.
 
-# Option A: Standard proxy URL string
-# Format: http://login:password@ip:port_http (or socks5://login:password@ip:port_socks)
-proxy_url = "http://login:password@11.55.11.0:49353" # update host and port.
-text = await url_to_llm_text("https://example.com", proxy=proxy_url)
+   See the full **[Proxy Support & Bandwidth Optimization Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/PROXY.md)** for setup examples, rotation, and bandwidth-saving configuration.
 
-# Option B: Dictionary format
-proxy_dict = {
-    "server": "http://11.55.11.0:49353", # update host and port
-    "username": "login",
-    "password": "password"
-}
-text = await url_to_llm_text("https://example.com", proxy=proxy_dict)
-```
+2. **Using an External HTML Anti-Blocking API (Direct or Hybrid Fallback):**
+   Plug in any external HTML fetching or unblocking API (such as [Scrappey](https://scrappey.com/?ref=rishi)) via `html_fetcher`—either in `"only"` mode or `"fallback"` hybrid mode (tries free HTTP/browser first and only calls the paid API when blocked)—or pass fetched HTML directly to `get_processed_text`.
 
-#### 2. Zero-Code Setup via Environment Variable:
-Set the proxy in your `.env` or system environment, and `llm-reader` will automatically use it across all requests without altering your code:
-```bash
-export LLM_READER_PROXY="http://login:password@11.55.11.0:49353" # update host and port
-```
-
-#### 3. Using a Configuration File (`llm_reader.yaml` or `llm_reader.json`):
-Copy `llm_reader.example.yaml` to `llm_reader.yaml` in your project root. Configure your proxy, browser stealth, and bandwidth savers:
-```yaml
-proxy:
-  server: "http://11.55.11.0:49353" # update host and port
-  username: "login"
-  password: "password"
-
-performance:
-  block_images: false       # Keeps image downloads. If set to true, image URLs are still extracted from data-src!
-  block_media: true         # Blocks heavy streaming video/audio (.mp4) to save paid proxy GB
-  block_fonts: true         # Blocks web fonts (.woff2) to save proxy bandwidth
-  block_trackers: true      # Blocks ads and analytics trackers for 2x faster loading
-
-content:
-  remove_header_footer: false # Set true to strip navbars and footers to save LLM tokens
-  max_characters: null        # Max output character limit (default: null / no truncation)
-```
-
-- Turn on `block_media`, `block_fonts`, and `block_trackers` in your config to avoid wasting paid residential proxy GB on heavy assets.
-
-- You can also replace `get_page_source` with any paid scraping API (e.g. [Scrappey](https://scrappey.com/?ref=rishi)) if you prefer API-based unblocking, and pass the HTML to `get_processed_text`.
-
-- You can use [this guide](https://github.com/m92vyas/llm-reader/blob/main/docs/Cheaper_Alternative.md) to get an pay as you go option compared to subscription based solutions like Firecrawl.
-
-- You can save in your subscription cost and also in downstream LLM usage cost.
+   - See the full **[External Fetcher & Hybrid Mode Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/EXTERNAL_FETCHERS.md)** for `html_fetcher` setup across Python, `llm_reader.yaml`, and the MCP server.
+   - Looking for a pay-as-you-go, cost-effective alternative to subscription tools like Firecrawl? See **[this Cost-Effective Scraping Guide](https://github.com/m92vyas/llm-reader/blob/main/docs/Cheaper_Alternative.md)** (using [Scrappey](https://scrappey.com/?ref=rishi) + `llm-reader`) to save on both scraping subscriptions and downstream LLM token usage.
 
 ---
 
@@ -373,18 +340,10 @@ Try out [RedactLocal](https://redactlocal.parseextract.com). 100% on device reda
 
 ---
 
-### To Extract tables from PDFs/Images and convert them to Excel/CSV:
-Try out [this free tool](https://parseextract.com/table-extraction-free)
-
-or the [Offline Desktop App](https://parseextract.com/offline-table-extractor)
-
----
-
 ### Support & Feedback:
 - Share and consider giving a Star if you found this repo helpful.
+- Open any issues or feature request.
+- Found this repo useful? You can contact for sponsoring the repo or individuals can do a one time sponsor [here](https://checkout.dodopayments.com/buy/pdt_HpJcB5tvN3euViX9c4v7M?quantity=1).
 - Try out [ParseExtract](https://parseextract.com) for one stop API solution for OCR, Structured Data Extraction, Table Extraction for RAG, Agents, and other LLM Parsing / Extraction needs.
 - Try out [RedactLocal](https://redactlocal.parseextract.com).
-- Try out the [Table Extractor Free Tool](https://parseextract.com/table-extraction-free) or the [Offline Desktop App](https://parseextract.com/offline-table-extractor)
-- Open any issues or feature request.
 - Also try out the other repo [AI-web_scraper](https://github.com/m92vyas/AI-web_scraper) and leave a Star there if you find it useful.
-- Found this repo useful? You can contact for sponsoring the repo or individuals can do a one time sponsor [here](https://checkout.dodopayments.com/buy/pdt_HpJcB5tvN3euViX9c4v7M?quantity=1).

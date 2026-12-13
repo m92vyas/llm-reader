@@ -68,7 +68,11 @@ class _McpState:
     """Lazy-initialized shared state for the stateless MCP tools."""
 
     def __init__(self) -> None:
-        from url_to_llm_text.config import load_config
+        from url_to_llm_text.config import (
+            load_config,
+            resolve_external_fetch_mode,
+            resolve_html_fetcher,
+        )
         from url_to_llm_text.get_html_text import BrowserManager
         from url_to_llm_text.server_cache import create_cache
 
@@ -80,6 +84,8 @@ class _McpState:
         cfg.block_private_ips = not _env_bool("LLM_READER_ALLOW_PRIVATE_IPS", False)
 
         self.base_config = cfg
+        self.html_fetcher = resolve_html_fetcher(cfg)
+        self.external_fetch_mode = resolve_external_fetch_mode(cfg)
         self.browser_manager = BrowserManager(
             concurrency=cfg.browser_concurrency,
             max_pages=cfg.browser_max_pages,
@@ -168,6 +174,8 @@ def create_mcp_server(host: str = "127.0.0.1", port: int = 8000) -> FastMCP:
             "keep_images": keep_images,
             "markdown_citations": markdown_citations,
             "wait": wait,
+            "has_html_fetcher": bool(state.html_fetcher),
+            "external_fetch_mode": state.external_fetch_mode,
         }
         cache_key = make_cache_key(clean_url, cache_opts)
 
@@ -187,6 +195,8 @@ def create_mcp_server(host: str = "127.0.0.1", port: int = 8000) -> FastMCP:
                     remove_header_footer=remove_header_footer,
                     fetch_mode=fetch_mode,
                     markdown_citations=markdown_citations,
+                    html_fetcher=state.html_fetcher,
+                    external_fetch_mode=state.external_fetch_mode,
                     use_shared_browser=True,
                     browser_manager=state.browser_manager,
                     config=state.base_config,
@@ -276,6 +286,8 @@ def create_mcp_server(host: str = "127.0.0.1", port: int = 8000) -> FastMCP:
                 fetch_mode=fetch_mode,
                 max_characters=per_page_cap,
                 remove_header_footer=remove_header_footer,
+                html_fetcher=state.html_fetcher,
+                external_fetch_mode=state.external_fetch_mode,
                 config=state.base_config,
                 browser_manager=state.browser_manager,
             )

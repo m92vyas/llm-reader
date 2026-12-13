@@ -16,6 +16,8 @@ from url_to_llm_text.config import (
     parse_proxy,
     parse_proxy_list,
     proxy_dict_to_url,
+    resolve_external_fetch_mode,
+    resolve_html_fetcher,
 )
 from url_to_llm_text.security import validate_url_ssrf_async
 
@@ -657,9 +659,12 @@ async def _fetch_via_browser(
 async def _call_custom_fetcher(html_fetcher: Callable[..., Any], url: str) -> Tuple[str, Optional[int], str, Optional[str]]:
     """Invoke a user-supplied custom HTML fetcher (sync or async)."""
     try:
-        res = html_fetcher(url)
-        if inspect.isawaitable(res):
-            res = await res
+        if inspect.iscoroutinefunction(html_fetcher):
+            res = await html_fetcher(url)
+        else:
+            res = await asyncio.to_thread(html_fetcher, url)
+            if inspect.isawaitable(res):
+                res = await res
         if isinstance(res, tuple):
             html = res[0] or ""
             status = res[1] if len(res) > 1 else None
@@ -667,6 +672,22 @@ async def _call_custom_fetcher(html_fetcher: Callable[..., Any], url: str) -> Tu
         return str(res or ""), 200 if res else None, "custom", None
     except Exception as e:
         return "", None, "custom", str(e)
+
+
+async def should_use_external_fallback(
+    html: str,
+    status_code: Optional[int],
+    error: Optional[str],
+) -> bool:
+    """Return True if a standard fetch failed, returned an HTTP error, or hit a JS/anti-bot block."""
+    if error and error.startswith("SSRF blocked"):
+        return False
+    if error or not html or not html.strip():
+        return True
+    if status_code is not None and status_code >= 400:
+        return True
+    fallback_needed, _ = await asyncio.to_thread(needs_browser_fallback, html, status_code)
+    return fallback_needed
 
 
 async def fetch_page_details(
@@ -677,13 +698,14 @@ async def fetch_page_details(
     config: Optional[Union[ScraperConfig, Dict[str, Any], str]] = None,
     fetch_mode: Optional[str] = None,
     cdp_url: Optional[str] = None,
-    html_fetcher: Optional[Callable[..., Any]] = None,
+    html_fetcher: Optional[Union[str, Callable[..., Any]]] = None,
+    external_fetch_mode: Optional[str] = None,
     use_shared_browser: Optional[bool] = None,
     browser_manager: Optional[BrowserManager] = None,
 ) -> Tuple[str, Optional[int], str, Optional[str]]:
     """
     Fetch raw HTML for a URL using the configured strategy:
-      - Custom `html_fetcher` if provided
+      - Custom `html_fetcher` if provided (`external_fetch_mode="only"` or `"fallback"`)
       - `fetch_mode="http"`: curl_cffi HTTP only
       - `fetch_mode="browser"`: Playwright/Patchright/CDP directly
       - `fetch_mode="auto"` (default): HTTP first, automatic browser fallback if JS/challenge detected
@@ -695,9 +717,16 @@ async def fetch_page_details(
     if use_shared_browser is not None:
         cfg.use_shared_browser = use_shared_browser
     mode = (fetch_mode or cfg.fetch_mode or "auto").lower()
+    resolved_fetcher = resolve_html_fetcher(cfg, html_fetcher=html_fetcher)
+    ext_mode = resolve_external_fetch_mode(cfg, external_fetch_mode=external_fetch_mode)
 
-    if html_fetcher is not None:
-        return await _call_custom_fetcher(html_fetcher, url)
+    if resolved_fetcher is not None and ext_mode == "only":
+        if cfg.block_private_ips:
+            try:
+                await validate_url_ssrf_async(url, allow_private=False)
+            except ValueError as e:
+                return "", None, "custom", f"SSRF blocked: {e}"
+        return await _call_custom_fetcher(resolved_fetcher, url)
 
     rotator = _get_proxy_rotator(cfg, proxy=proxy)
     chosen_proxy = rotator.next()
@@ -708,47 +737,52 @@ async def fetch_page_details(
         if (err and not err.startswith("SSRF blocked")) or status in CHALLENGE_STATUS_CODES:
             if len(rotator) > 1 and not (err and err.startswith("SSRF blocked")):
                 html, status, err = await fetch_page_http(url, cfg, user_agent=user_agent, proxy=rotator.next())
-        return html, status, "http", err
-
-    if mode == "browser":
-        return await _fetch_via_browser(
+        result = (html, status, "http", err)
+    elif mode == "browser":
+        result = await _fetch_via_browser(
             url, cfg, wait=wait, user_agent=user_agent, proxy=chosen_proxy, cdp_url=cdp_url, browser_manager=browser_manager
         )
-
-    # Default: "auto" (HTTP first -> browser fallback)
-    if CurlAsyncSession is not None:
-        html, status, err = await fetch_page_http(url, cfg, user_agent=user_agent, proxy=chosen_proxy)
-        if err and err.startswith("SSRF blocked"):
-            return "", status, "http", err
-        if not err:
-            fallback_needed, _ = await asyncio.to_thread(needs_browser_fallback, html, status)
-            if not fallback_needed:
-                return html, status, "http", None
-        elif len(rotator) > 1:
-            # Try another proxy via HTTP before spinning up a browser
-            html2, status2, err2 = await fetch_page_http(url, cfg, user_agent=user_agent, proxy=rotator.next())
-            if err2 and err2.startswith("SSRF blocked"):
-                return "", status2, "http", err2
-            if not err2:
-                fallback_needed, _ = await asyncio.to_thread(needs_browser_fallback, html2, status2)
+    else:
+        # Default: "auto" (HTTP first -> browser fallback)
+        result = None
+        if CurlAsyncSession is not None:
+            html, status, err = await fetch_page_http(url, cfg, user_agent=user_agent, proxy=chosen_proxy)
+            if err and err.startswith("SSRF blocked"):
+                return "", status, "http", err
+            if not err:
+                fallback_needed, _ = await asyncio.to_thread(needs_browser_fallback, html, status)
                 if not fallback_needed:
-                    return html2, status2, "http", None
+                    result = (html, status, "http", None)
+            elif len(rotator) > 1:
+                # Try another proxy via HTTP before spinning up a browser
+                html2, status2, err2 = await fetch_page_http(url, cfg, user_agent=user_agent, proxy=rotator.next())
+                if err2 and err2.startswith("SSRF blocked"):
+                    return "", status2, "http", err2
+                if not err2:
+                    fallback_needed, _ = await asyncio.to_thread(needs_browser_fallback, html2, status2)
+                    if not fallback_needed:
+                        result = (html2, status2, "http", None)
 
-    # Fallback to browser (local Playwright, Patchright, or remote CDP)
-    b_html, b_status, b_method, b_err = await _fetch_via_browser(
-        url,
-        cfg,
-        wait=wait,
-        user_agent=user_agent,
-        proxy=rotator.next() or chosen_proxy,
-        cdp_url=cdp_url,
-        browser_manager=browser_manager,
-    )
-    if b_html:
-        return b_html, b_status, b_method, b_err
+        if result is None:
+            result = await _fetch_via_browser(
+                url,
+                cfg,
+                wait=wait,
+                user_agent=user_agent,
+                proxy=rotator.next() or chosen_proxy,
+                cdp_url=cdp_url,
+                browser_manager=browser_manager,
+            )
 
-    # If browser is not installed/failed, return HTTP result if we got one
-    return b_html, b_status, b_method, b_err
+    if resolved_fetcher is not None and ext_mode == "fallback":
+        r_html, r_status, r_method, r_err = result
+        if await should_use_external_fallback(r_html, r_status, r_err):
+            ext_html, ext_status, ext_method, ext_err = await _call_custom_fetcher(resolved_fetcher, url)
+            if ext_html or not ext_err:
+                return ext_html, ext_status, ext_method, ext_err
+            return ext_html or r_html, ext_status or r_status, ext_method, ext_err or r_err
+
+    return result
 
 
 async def get_page_source(
@@ -759,7 +793,8 @@ async def get_page_source(
     config: Optional[Union[ScraperConfig, Dict[str, Any], str]] = None,
     fetch_mode: Optional[str] = None,
     cdp_url: Optional[str] = None,
-    html_fetcher: Optional[Callable[..., Any]] = None,
+    html_fetcher: Optional[Union[str, Callable[..., Any]]] = None,
+    external_fetch_mode: Optional[str] = None,
     use_shared_browser: Optional[bool] = None,
     browser_manager: Optional[BrowserManager] = None,
 ) -> str:
@@ -777,6 +812,7 @@ async def get_page_source(
             fetch_mode=fetch_mode,
             cdp_url=cdp_url,
             html_fetcher=html_fetcher,
+            external_fetch_mode=external_fetch_mode,
             use_shared_browser=use_shared_browser,
             browser_manager=browser_manager,
         )
